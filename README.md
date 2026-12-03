@@ -17,7 +17,14 @@ Dies ist ein privates Hobbyprojekt. Die Software wird **ohne jede Gewähr** zur 
 - Das Skript aktualisiert sich beim Start automatisch aus diesem Repository.
 - Es besteht kein Zusammenhang mit Anthropic, LanguageTool oder AutoHotkey.
 
-Es gilt die [MIT-Lizenz](LICENSE).
+## Open Source
+
+Der Code steht unter der [MIT-Lizenz](LICENSE): Alle dürfen ihn frei verwenden, verändern, weitergeben und in eigene Projekte übernehmen, auch kommerziell, ohne zu fragen. Einzige Bedingung: Der Lizenztext bleibt bei Kopien dabei.
+
+**Fehler melden und Verbesserungen vorschlagen:**
+- **[Issues](https://github.com/saaeeem/rechtschreibung/issues)**: Fehler melden oder konkrete Wünsche erfassen
+- **[Discussions](https://github.com/saaeeem/rechtschreibung/discussions)**: Fragen, Ideen und Austausch
+- **Pull Requests**: eigene Änderungen direkt vorschlagen
 
 ## Installation
 
