@@ -2,6 +2,24 @@
 
 Markierten Text in jedem Programm per Tastenkombination nach **Schweizer Rechtschreibung** (de-CH, «ss» statt «ß») korrigieren und an gleicher Stelle ersetzen. Windows, AutoHotkey v2.
 
+## Installation
+
+In **PowerShell** (ohne Administratorrechte) ausführen:
+
+```powershell
+irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
+```
+
+Das Skript installiert bei Bedarf AutoHotkey v2 und Claude Code, fragt nach der Claude-Anmeldung, legt die Anwendung lokal ab, richtet den Autostart ein und öffnet zum Schluss das Fenster für die Tastenkombinationen.
+
+**LanguageTool** ist standardmässig aus. Wer es möchte, setzt im Einstellungsfenster den Haken «LanguageTool zusätzlich verwenden». Dann werden Java 17 (Administrator-Abfrage) und LanguageTool (ca. 240 MB) installiert.
+
+**Tastenkombinationen ändern:** Tray-Symbol (Doppelklick) oder Startmenü → «Rechtschreibung - Tastenkombinationen».
+
+**Deinstallieren:** Tray-Symbol → Beenden, dann `%LOCALAPPDATA%\Programs\Rechtschreibung` und die Verknüpfungen «Rechtschreibung» im Autostart (`shell:startup`) und im Startmenü löschen. Optional `%LOCALAPPDATA%\Programs\LanguageTool`.
+
+## Funktionen
+
 | Engine | Standard-Taste | Qualität | Daten | Kosten |
 |---|---|---|---|---|
 | **Claude** (Claude Code CLI) | Ctrl+Alt+Q | sehr gut, auch Grammatik und Satzbau | Text geht an Anthropic | eigenes Claude-Abo nötig (Pro/Max/Team) |
@@ -25,22 +43,6 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Alle dürfen ihn frei verwenden,
 - **[Issues](https://github.com/saaeeem/rechtschreibung/issues)**: Fehler melden oder konkrete Wünsche erfassen
 - **[Discussions](https://github.com/saaeeem/rechtschreibung/discussions)**: Fragen, Ideen und Austausch
 - **Pull Requests**: eigene Änderungen direkt vorschlagen
-
-## Installation
-
-In **PowerShell** (ohne Administratorrechte) ausführen:
-
-```powershell
-irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
-```
-
-Das Skript installiert bei Bedarf AutoHotkey v2 und Claude Code, fragt nach der Claude-Anmeldung, legt die Anwendung lokal ab, richtet den Autostart ein und öffnet zum Schluss das Fenster für die Tastenkombinationen.
-
-**LanguageTool** ist standardmässig aus. Wer es möchte, setzt im Einstellungsfenster den Haken «LanguageTool zusätzlich verwenden». Dann werden Java 17 (Administrator-Abfrage) und LanguageTool (ca. 240 MB) installiert.
-
-**Tastenkombinationen ändern:** Tray-Symbol (Doppelklick) oder Startmenü → «Rechtschreibung - Tastenkombinationen».
-
-**Deinstallieren:** Tray-Symbol → Beenden, dann `%LOCALAPPDATA%\Programs\Rechtschreibung` und die Verknüpfungen «Rechtschreibung» im Autostart (`shell:startup`) und im Startmenü löschen. Optional `%LOCALAPPDATA%\Programs\LanguageTool`.
 
 ---
 
