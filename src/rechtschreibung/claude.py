@@ -1,0 +1,71 @@
+"""Korrektur mit der Claude Code CLI (claude -p), Prompt und Auswertung der Antwort."""
+
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from .languages import BY_CODE
+
+COUNT_HINT = (" Answer format: first line <<<TEXT>>>, then only the corrected text, then a separate line <<<ENDE>>>, "
+              "then a separate line <<<FEHLER:n>>> where n is the number of corrected errors. Nothing else, no explanations.")
+
+
+def build_prompt(corr_lang: str, extra: str = "") -> str:
+    l = BY_CODE[corr_lang]
+    return (f"Correct spelling, grammar and punctuation of the text. Language: {l.name_en} ({l.code}). {l.rule} "
+            "Keep content, style, wording and the language of the text. "
+            "Do not add hyphens, dashes or long dashes that are not in the original (e.g. 4G Router stays 4G Router), "
+            "and do not replace existing dashes with other dash characters. "
+            "Output only the corrected text, no comments, no explanation of the corrections, no quotation marks."
+            + extra + COUNT_HINT)
+
+
+def extract_result(out: str) -> tuple[str, int]:
+    """Nur den Text zwischen <<<TEXT>>> und <<<ENDE>>> verwenden (Claude haengt sonst manchmal Erklaerungen an)."""
+    count = -1
+    m = re.search(r"<<<FEHLER:\s*(\d+)\s*>>>", out)
+    if m:
+        count = int(m.group(1))
+        out = out.replace(m.group(0), "").rstrip("\r\n \t")
+    p = out.find("<<<ENDE>>>")
+    if p >= 0:
+        out = out[:p].rstrip("\r\n \t")
+    p = out.find("<<<TEXT>>>")
+    if p >= 0:
+        out = re.sub(r"^[ \t]*\r?\n?", "", out[p + len("<<<TEXT>>>"):], count=1)
+    out = re.sub(r"(?s)^\s*```(?:html)?\r?\n(.*)\r?\n```\s*$", r"\1", out)  # evtl. Codeblock entfernen
+    return out, count
+
+
+def find_claude() -> str | None:
+    home = Path.home()
+    for p in (home / ".local" / "bin" / "claude.exe", home / ".local" / "bin" / "claude",
+              Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"):
+        if p.exists():
+            return str(p)
+    return shutil.which("claude")
+
+
+class ClaudeError(Exception):
+    pass
+
+
+def call_claude(text: str, prompt: str, timeout: int = 120) -> str:
+    exe = find_claude()
+    if not exe:
+        raise ClaudeError("claude-missing")
+    cwd = Path(tempfile.gettempdir()) / "rs_claude"
+    cwd.mkdir(exist_ok=True)
+    flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+    r = subprocess.run(
+        [exe, "-p", prompt, "--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config",
+         "--setting-sources", "", "--no-session-persistence"],
+        input=text.encode("utf-8"), capture_output=True, cwd=cwd, timeout=timeout, creationflags=flags)
+    out = r.stdout.decode("utf-8", "replace").rstrip("\r\n")
+    if r.returncode != 0 or not out.strip():
+        err = (out or r.stderr.decode("utf-8", "replace")).strip()
+        raise ClaudeError(f"Exit {r.returncode}: {err[:500]}")
+    return out

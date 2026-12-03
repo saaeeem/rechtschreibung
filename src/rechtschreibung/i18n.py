@@ -1,0 +1,61 @@
+"""Texte der Oberflaeche in Deutsch und Englisch. Neue Texte immer in BEIDEN Sprachen ergaenzen."""
+
+TEXTS = {
+    "settings":      ("Einstellungen", "Settings"),
+    "intro":         ("Markierten Text per Tastenkombination korrigieren.\nIn ein Tastenfeld klicken und die gewünschte Kombination drücken.",
+                      "Correct selected text with a key combination.\nClick into a key field and press the desired combination."),
+    "uiLang":        ("Sprache der Oberfläche", "Interface language"),
+    "corrLang":      ("Korrektursprache", "Correction language"),
+    "useClaude":     ("Claude verwenden (beste Qualität, Claude-Abo nötig)", "Use Claude (best quality, Claude subscription required)"),
+    "useLt":         ("LanguageTool verwenden (gratis, lokal auf diesem PC)", "Use LanguageTool (free, runs locally on this PC)"),
+    "hotkey":        ("Tastenkombination", "Key combination"),
+    "ltInfo":        ("Benötigt Java 17 und LanguageTool (ca. 240 MB Download), belegt im Betrieb ca. 0,3–0,7 GB RAM.",
+                      "Requires Java 17 and LanguageTool (approx. 240 MB download), uses approx. 0.3–0.7 GB RAM while running."),
+    "notif":         ("Einblendungen", "Notifications"),
+    "showTray":      ("Meldungen unten rechts (Windows-Benachrichtigung)", "Messages at the bottom right (system notification)"),
+    "showTip":       ("Hinweise neben dem Text (Status und Ergebnis)", "Hints next to the text (status and result)"),
+    "privacy":       ("Claude: Text wird an Anthropic gesendet. LanguageTool: Text bleibt auf diesem PC.\nTastenfeld leer lassen = Kombination deaktiviert.",
+                      "Claude: text is sent to Anthropic. LanguageTool: text stays on this PC.\nLeave a key field empty to disable it."),
+    "save":          ("Speichern", "Save"),
+    "defaults":      ("Standardwerte", "Defaults"),
+    "cancel":        ("Abbrechen", "Cancel"),
+    "clear":         ("Leeren", "Clear"),
+    "needOne":       ("Bitte mindestens eine Korrektur (Claude oder LanguageTool) mit Tastenkombination aktivieren.",
+                      "Please enable at least one correction (Claude or LanguageTool) with a key combination."),
+    "diffKeys":      ("Die beiden Tastenkombinationen müssen verschieden sein.", "The two key combinations must be different."),
+    "needMod":       ("Bitte eine Kombination mit Ctrl oder Alt verwenden (z. B. Ctrl+Alt+Q), sonst wird die Taste beim normalen Schreiben ausgelöst: {0}",
+                      "Please use a combination with Ctrl or Alt (e.g. Ctrl+Alt+Q), otherwise the key fires while typing normally: {0}"),
+    "saved":         ("Einstellungen gespeichert", "Settings saved"),
+    "hkFail":        ("Diese Tastenkombination(en) konnten nicht aktiviert werden (evtl. von einem anderen Programm belegt):\n{0}",
+                      "These key combination(s) could not be activated (maybe used by another program):\n{0}"),
+    "menuSettings":  ("Einstellungen …", "Settings …"),
+    "menuExit":      ("Beenden", "Exit"),
+    "notUsed":       ("(nicht verwendet)", "(not used)"),
+    "language":      ("Sprache", "Language"),
+    "correcting":    ("{0}: korrigiere …", "{0}: correcting …"),
+    "noSel":         ("Kein Text markiert", "No text selected"),
+    "engineErr":     ("{0} nicht erreichbar oder Fehler:\n{1}\n\nEs wurde nichts geändert.", "{0} not reachable or error:\n{1}\n\nNothing was changed."),
+    "clipFail":      ("Die Zwischenablage konnte nicht zuverlässig gesetzt werden.\nEs wurde nichts eingefügt oder geändert. Bitte nochmals versuchen.",
+                      "The clipboard could not be set reliably.\nNothing was pasted or changed. Please try again."),
+    "selChanged":    ("Die Markierung hat sich während der Korrektur geändert (anderes Fenster oder andere Stelle angeklickt).\n\nEs wurde nichts eingefügt oder geändert.\nDer korrigierte Text liegt in der Zwischenablage: Text wieder markieren und Ctrl+V drücken.",
+                      "The selection changed during the correction (another window or position was clicked).\n\nNothing was pasted or changed.\nThe corrected text is on the clipboard: select the text again and press Ctrl+V."),
+    "cntDone":       ("Korrektur fertig", "Correction done"),
+    "cntNone":       ("Keine Fehler gefunden", "No errors found"),
+    "cntOne":        ("1 Fehler korrigiert", "1 error corrected"),
+    "cntMany":       ("{0} Fehler korrigiert", "{0} errors corrected"),
+    "claudeMissing": ("claude.exe nicht gefunden. Bitte Claude Code CLI installieren.", "claude.exe not found. Please install the Claude Code CLI."),
+    "ltSoon":        ("LanguageTool folgt in einem späteren Prototyp-Schritt.", "LanguageTool will follow in a later prototype step."),
+    "alreadyRunning": ("Rechtschreibung läuft bereits (Tray-Symbol).", "Rechtschreibung is already running (tray icon)."),
+}
+
+_lang = "en"
+
+
+def set_lang(lang: str) -> None:
+    global _lang
+    _lang = "de" if lang == "de" else "en"
+
+
+def tr(key: str, *args) -> str:
+    de, en = TEXTS[key]
+    return (de if _lang == "de" else en).format(*args)

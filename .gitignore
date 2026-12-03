@@ -6,3 +6,10 @@ Archiv/
 *.log
 *.tmp
 .env
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/

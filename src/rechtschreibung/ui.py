@@ -1,0 +1,202 @@
+"""Oberflaeche: Darkmode, Einstellungsfenster, Hinweis neben dem Text, Meldungen."""
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QFont
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
+                               QKeySequenceEdit, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget)
+
+from . import APP_NAME, APP_TITLE
+from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
+from .i18n import tr
+from .languages import CORR_LANGS, UI_LANGS, lang_name
+
+ACCENT = "#4C8DFF"
+
+
+def apply_dark(app: QApplication) -> None:
+    """Einheitlicher Darkmode auf allen Systemen (Fusion-Stil + dunkle Palette)."""
+    app.setStyle("Fusion")
+    try:
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)   # dunkle Titelleiste (Qt 6.8+)
+    except AttributeError:
+        pass
+    p = QPalette()
+    bg, base, text, dim = QColor("#202020"), QColor("#2B2B2B"), QColor("#E8E8E8"), QColor("#8A8A8A")
+    for role, col in ((QPalette.Window, bg), (QPalette.WindowText, text), (QPalette.Base, base),
+                      (QPalette.AlternateBase, bg), (QPalette.ToolTipBase, base), (QPalette.ToolTipText, text),
+                      (QPalette.Text, text), (QPalette.Button, QColor("#333333")), (QPalette.ButtonText, text),
+                      (QPalette.Highlight, QColor(ACCENT)), (QPalette.HighlightedText, QColor("#FFFFFF")),
+                      (QPalette.PlaceholderText, dim), (QPalette.Link, QColor(ACCENT))):
+        p.setColor(role, col)
+    for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
+        p.setColor(QPalette.Disabled, role, dim)
+    app.setPalette(p)
+    app.setStyleSheet(f"""
+        QToolTip {{ color: #E8E8E8; background: #2B2B2B; border: 1px solid #444; }}
+        QGroupBox {{ border: 1px solid #3A3A3A; border-radius: 6px; margin-top: 10px; padding: 10px 8px 6px 8px; }}
+        QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: #BBBBBB; }}
+        QPushButton {{ padding: 5px 14px; border-radius: 4px; border: 1px solid #4A4A4A; background: #333; }}
+        QPushButton:hover {{ background: #3D3D3D; }}
+        QPushButton:default {{ border: 1px solid {ACCENT}; }}
+        QMenu {{ background: #2B2B2B; color: #E8E8E8; border: 1px solid #444; }}
+        QMenu::item:selected {{ background: {ACCENT}; }}
+    """)
+
+
+def app_icon() -> QIcon:
+    pm = QPixmap(64, 64)
+    pm.fill(Qt.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor(ACCENT))
+    p.setPen(Qt.NoPen)
+    p.drawRoundedRect(4, 4, 56, 56, 14, 14)
+    p.setPen(QColor("white"))
+    p.setFont(QFont("Segoe UI", 30, QFont.Bold))
+    p.drawText(pm.rect(), Qt.AlignCenter, "R")
+    p.end()
+    return QIcon(pm)
+
+
+_open_boxes: list[QMessageBox] = []
+
+
+def message(text: str, kind: str = "info", parent: QWidget | None = None, wait: bool = True) -> None:
+    """Dunkle Meldung. wait=False: blockiert nicht (z. B. Hinweise beim Start)."""
+    box = QMessageBox(parent)
+    box.setWindowTitle(APP_TITLE)
+    box.setText(text)
+    box.setIcon({"warn": QMessageBox.Warning, "error": QMessageBox.Critical}.get(kind, QMessageBox.Information))
+    box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+    if wait:
+        box.exec()
+        return
+    box.setAttribute(Qt.WA_DeleteOnClose)
+    _open_boxes.append(box)
+    box.finished.connect(lambda *_: _open_boxes.remove(box) if box in _open_boxes else None)
+    box.show()
+
+
+class TipWindow(QLabel):
+    """Kleiner Hinweis neben dem Mauszeiger, nimmt dem aktiven Fenster nie den Fokus weg."""
+
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setStyleSheet("QLabel { color: #E8E8E8; background: #2B2B2B; border: 1px solid #4A4A4A;"
+                           " border-radius: 4px; padding: 4px 8px; }")
+        self._timer = QTimer(self, singleShot=True, timeout=self.hide)
+
+    def show_text(self, text: str, ms: int = 0) -> None:
+        self.setText(text)
+        self.adjustSize()
+        pos = QCursor.pos()
+        self.move(pos.x() + 16, pos.y() + 20)
+        self.show()
+        self._timer.stop()
+        if ms:
+            self._timer.start(ms)
+
+
+class SettingsDialog(QDialog):
+    def __init__(self, s: Settings):
+        super().__init__(None, Qt.WindowStaysOnTopHint)
+        self.s = s
+        self.setWindowTitle(f"{APP_TITLE} – {tr('settings')}")
+        self.setWindowIcon(app_icon())
+        lay = QVBoxLayout(self)
+        lay.addWidget(QLabel(tr("intro")))
+
+        # Sprachen
+        langs = QGroupBox(tr("language"))
+        fl = QFormLayout(langs)
+        self.ui_lang = QComboBox()
+        for code, name in UI_LANGS:
+            self.ui_lang.addItem(name, code)
+        self.ui_lang.setCurrentIndex([c for c, _ in UI_LANGS].index(s.ui_lang))
+        self.corr_lang = QComboBox()
+        for l in CORR_LANGS:
+            self.corr_lang.addItem(lang_name(l.code, s.ui_lang), l.code)
+        self.corr_lang.setCurrentIndex([l.code for l in CORR_LANGS].index(s.corr_lang))
+        fl.addRow(tr("uiLang") + ":", self.ui_lang)
+        fl.addRow(tr("corrLang") + ":", self.corr_lang)
+        lay.addWidget(langs)
+
+        # Engines
+        self.cb_claude, self.hk_claude = self._engine(lay, "Claude", tr("useClaude"), s.claude_active, s.hk_claude)
+        self.cb_lt, self.hk_lt = self._engine(lay, "LanguageTool", tr("useLt"), s.lt_active, s.hk_lt, tr("ltInfo"))
+
+        # Einblendungen
+        notif = QGroupBox(tr("notif"))
+        nl = QVBoxLayout(notif)
+        self.cb_tray = QCheckBox(tr("showTray"))
+        self.cb_tray.setChecked(s.show_tray)
+        self.cb_tip = QCheckBox(tr("showTip"))
+        self.cb_tip.setChecked(s.show_tip)
+        nl.addWidget(self.cb_tray)
+        nl.addWidget(self.cb_tip)
+        lay.addWidget(notif)
+
+        info = QLabel(tr("privacy") + "\n\n" + APP_NAME)
+        info.setStyleSheet("color: #8A8A8A; font-size: 8pt;")
+        lay.addWidget(info)
+
+        btns = QHBoxLayout()
+        ok = QPushButton(tr("save"))
+        ok.setDefault(True)
+        reset = QPushButton(tr("defaults"))
+        cancel = QPushButton(tr("cancel"))
+        btns.addWidget(ok)
+        btns.addWidget(reset)
+        btns.addStretch()
+        btns.addWidget(cancel)
+        lay.addLayout(btns)
+        ok.clicked.connect(self._save)
+        cancel.clicked.connect(self.reject)
+        reset.clicked.connect(lambda: (self.hk_claude.setKeySequence(QKeySequence(DEFAULT_HK_CLAUDE)),
+                                       self.hk_lt.setKeySequence(QKeySequence(DEFAULT_HK_LT))))
+        self.setMinimumWidth(500)
+
+    def _engine(self, lay, title, label, active, seq, extra=""):
+        box = QGroupBox(title)
+        bl = QVBoxLayout(box)
+        cb = QCheckBox(label)
+        cb.setChecked(active)
+        row = QHBoxLayout()
+        hk = QKeySequenceEdit(QKeySequence(seq))
+        hk.setMaximumSequenceLength(1)
+        hk.setClearButtonEnabled(True)
+        row.addWidget(QLabel(tr("hotkey") + ":"))
+        row.addWidget(hk, 1)
+        bl.addWidget(cb)
+        bl.addLayout(row)
+        if extra:
+            e = QLabel(extra)
+            e.setWordWrap(True)
+            e.setStyleSheet("color: #8A8A8A; font-size: 8pt;")
+            bl.addWidget(e)
+        hk.setEnabled(active)
+        cb.toggled.connect(hk.setEnabled)
+        lay.addWidget(box)
+        return cb, hk
+
+    @staticmethod
+    def _seq(edit: QKeySequenceEdit) -> str:
+        return edit.keySequence().toString(QKeySequence.PortableText)
+
+    def _save(self):
+        use_cl, use_lt = self.cb_claude.isChecked(), self.cb_lt.isChecked()
+        c, l = self._seq(self.hk_claude), self._seq(self.hk_lt)
+        if not (use_cl and c) and not (use_lt and l):
+            return message(tr("needOne"), "warn", self)
+        if use_cl and use_lt and c and c == l:
+            return message(tr("diffKeys"), "warn", self)
+        for active, k in ((use_cl, c), (use_lt, l)):
+            if active and k and not any(m in k for m in ("Ctrl+", "Alt+", "Meta+")):
+                return message(tr("needMod", k), "warn", self)
+        s = self.s
+        s.ui_lang, s.corr_lang = self.ui_lang.currentData(), self.corr_lang.currentData()
+        s.claude_active, s.hk_claude, s.lt_active, s.hk_lt = use_cl, c, use_lt, l
+        s.show_tray, s.show_tip = self.cb_tray.isChecked(), self.cb_tip.isChecked()
+        s.save()
+        self.accept()
