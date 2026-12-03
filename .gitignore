@@ -1,0 +1,8 @@
+# Lokale Einstellungen und Laufzeitdateien gehoeren nie ins Repository
+settings.ini
+source.ini
+*.bak.ahk
+Archiv/
+*.log
+*.tmp
+.env
