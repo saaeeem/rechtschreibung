@@ -10,7 +10,30 @@ from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
 from .i18n import tr
 from .languages import CORR_LANGS, UI_LANGS, lang_name
 
-ACCENT = "#4C8DFF"
+def system_accent(default: str = "#4C8DFF") -> str:
+    """Akzentfarbe von Windows (Einstellungen > Personalisierung > Farben), sonst Blau."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\DWM") as k:
+            v = winreg.QueryValueEx(k, "AccentColor")[0]   # Format 0xAABBGGRR
+        return f"#{v & 0xFF:02X}{(v >> 8) & 0xFF:02X}{(v >> 16) & 0xFF:02X}"
+    except (OSError, ImportError):
+        return default
+
+
+# Fest Blau (Wunsch des Benutzers). Die Windows-Akzentfarbe waere system_accent(), ist aber nicht ueberall blau.
+ACCENT = "#3A86FF"
+
+
+def _check_svg() -> str:
+    """Haekchen-Grafik fuer die Checkboxen (Qt-Stylesheets brauchen eine Datei)."""
+    from .config import CONFIG_DIR
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    f = CONFIG_DIR / "check.svg"
+    f.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" '
+                 'fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+                 encoding="utf-8")
+    return f.as_posix()
 
 
 def apply_dark(app: QApplication) -> None:
@@ -40,6 +63,11 @@ def apply_dark(app: QApplication) -> None:
         QPushButton:default {{ border: 1px solid {ACCENT}; }}
         QMenu {{ background: #2B2B2B; color: #E8E8E8; border: 1px solid #444; }}
         QMenu::item:selected {{ background: {ACCENT}; }}
+        QCheckBox {{ spacing: 8px; }}
+        QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid #6A6A6A; background: #2B2B2B; }}
+        QCheckBox::indicator:hover {{ border: 1px solid {ACCENT}; }}
+        QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; image: url({_check_svg()}); }}
+        QCheckBox::indicator:disabled {{ border: 1px solid #444; background: #252525; }}
     """)
 
 

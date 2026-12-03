@@ -4,7 +4,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import QLockFile, QMimeData, QObject, QTimer, Signal
+from PySide6.QtCore import QLockFile, QMimeData, QObject, Qt, QTimer, Signal
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 
 from . import APP_NAME, APP_TITLE
@@ -14,6 +14,18 @@ from .i18n import set_lang, tr
 from .languages import lang_name
 from .platform_win import HotkeyWindow, foreground_window, send_ctrl, wait_modifiers_released
 from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, message
+
+
+def log(msg: str) -> None:
+    """Kurzes Protokoll fuer die Fehlersuche (ohne Textinhalte): %APPDATA%\\saaeeem-rechtschreibung\\log.txt"""
+    try:
+        f = config.CONFIG_DIR / "log.txt"
+        if f.exists() and f.stat().st_size > 200_000:
+            f.unlink()
+        with f.open("a", encoding="utf-8") as fh:
+            fh.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {msg}\n")
+    except OSError:
+        pass
 
 
 def clip_norm(s: str) -> str:
@@ -34,7 +46,10 @@ class App(QObject):
         self.busy = False
         self.tip = TipWindow()
         self.hotkeys = HotkeyWindow()
-        self.hotkeys.triggered.connect(self.on_hotkey)
+        # Queued: Korrektur erst nach dem Windows-Ereignis starten, nicht mitten darin
+        self.hotkeys.triggered.connect(self.on_hotkey, Qt.QueuedConnection)
+        self._retry = QTimer(self, interval=5000, timeout=self._retry_hotkeys)
+        self._failed: list[tuple[str, str]] = []
         self.worker = Worker()
         self.worker.done.connect(self._finish)
 
@@ -60,16 +75,33 @@ class App(QObject):
         set_lang(s.ui_lang)
         self._build_menu()
         self.hotkeys.unregister_all()
-        failed = []
-        if s.claude_active and s.hk_claude and not self.hotkeys.register("claude", s.hk_claude):
-            failed.append(f"Claude: {s.hk_claude}")
-        if s.lt_active and s.hk_lt and not self.hotkeys.register("lt", s.hk_lt):
-            failed.append(f"LanguageTool: {s.hk_lt}")
-        if failed:
-            message(tr("hkFail", "\n".join(failed)), "warn", wait=False)
+        self._failed = []
+        for name, active, seq in (("claude", s.claude_active, s.hk_claude), ("lt", s.lt_active, s.hk_lt)):
+            if active and seq:
+                ok = self.hotkeys.register(name, seq)
+                log(f"Tastenkombination {name} {seq}: {'ok' if ok else 'BELEGT'}")
+                if not ok:
+                    self._failed.append((name, seq))
+        if self._failed:
+            message(tr("hkFail", "\n".join(f"{n}: {q}" for n, q in self._failed)), "warn", wait=False)
+            self._retry.start()   # z. B. laeuft noch die alte Version -> automatisch erneut versuchen
+        else:
+            self._retry.stop()
         self.tray.setToolTip(f"{APP_NAME}\nClaude: {s.hk_claude if s.claude_active else tr('notUsed')}\n"
                              f"LanguageTool: {s.hk_lt if s.lt_active else tr('notUsed')}\n"
                              f"{tr('language')}: {s.corr_lang}")
+
+    def _retry_hotkeys(self):
+        still = []
+        for name, seq in self._failed:
+            if self.hotkeys.register(name, seq):
+                log(f"Tastenkombination {name} {seq}: jetzt ok")
+                self.notify(f"{seq} ✓")
+            else:
+                still.append((name, seq))
+        self._failed = still
+        if not still:
+            self._retry.stop()
 
     def show_settings(self):
         if getattr(self, "_dlg", None) and self._dlg.isVisible():
@@ -122,6 +154,7 @@ class App(QObject):
 
     # ---------- Korrektur ----------
     def on_hotkey(self, engine: str):
+        log(f"Tastenkombination ausgeloest: {engine} (busy={self.busy})")
         if self.busy:
             return
         if engine == "lt":
@@ -131,6 +164,7 @@ class App(QObject):
         self._saved = self._clip_backup()
         self._hwnd = foreground_window()
         self._text = self._copy_selection()
+        log(f"Markierung kopiert: {len(self._text)} Zeichen")
         if not self._text:
             self.qapp.clipboard().setMimeData(self._saved)
             self.show_tip(tr("noSel"), 1500)
@@ -150,6 +184,7 @@ class App(QObject):
             self.worker.done.emit("", -1, str(e))
 
     def _finish(self, result: str, count: int, error: str):
+        log(f"Ergebnis: {len(result)} Zeichen, Fehler={count}, Problem={error[:200]!r}")
         try:
             self.tip.hide()
             cb = self.qapp.clipboard()
