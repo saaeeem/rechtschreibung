@@ -1,19 +1,33 @@
-"""Steuerung: Tray-Symbol, Tastenkombinationen, Ablauf der Korrektur ueber die Zwischenablage."""
+"""Steuerung: Tray-Symbol, Tastenkombinationen, Ablauf der Korrektur, LanguageTool-Server, Autostart, Update.
 
+Ablauf einer Korrektur:
+ - Word/Outlook: Absatz fuer Absatz direkt im Dokument ersetzen (COM), damit Aufzaehlungen,
+   Absatzformate und Layout erhalten bleiben.
+ - Ueberall sonst: kopieren -> (HTML oder Text) korrigieren -> pruefen -> einfuegen.
+Die Korrektur selbst laeuft im Hintergrund-Thread, alles mit Fenstern/Zwischenablage/COM im Haupt-Thread."""
+
+import os
 import sys
 import threading
 import time
 
-from PySide6.QtCore import QLockFile, QMimeData, QObject, Qt, QTimer, Signal
-from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
+# Qt meldet sonst auf der Konsole jedes Mal, wenn ein anderes Programm die Zwischenablage kurz belegt
+os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.mime=false")
 
-from . import APP_NAME, APP_TITLE
-from . import config
-from .claude import ClaudeError, build_prompt, call_claude, extract_result
-from .i18n import set_lang, tr
-from .languages import lang_name
-from .platform_win import HotkeyWindow, foreground_window, send_ctrl, wait_modifiers_released
-from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, message
+from PySide6.QtCore import QLockFile, QMimeData, QObject, QProcess, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
+
+from . import APP_NAME, APP_TITLE  # noqa: E402
+from . import config, correct, htmlclip, updater  # noqa: E402
+from . import languagetool as lt  # noqa: E402
+from . import platform_win as plat  # noqa: E402
+from .claude import ClaudeError  # noqa: E402
+from .i18n import set_lang, tr  # noqa: E402
+from .languages import BY_CODE, lang_name  # noqa: E402
+from .paths import is_installed_copy, own_exe  # noqa: E402
+from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, message  # noqa: E402
+
+UPDATE_DELAY_MS = 20_000   # nach dem Start, damit das Netzwerk bereit ist
 
 
 def log(msg: str) -> None:
@@ -33,8 +47,21 @@ def clip_norm(s: str) -> str:
     return s.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ").strip(" \t\r\n")
 
 
+def engine_name(engine: str) -> str:
+    return "LanguageTool" if engine == "lt" else "Claude"
+
+
+def error_text(e: Exception) -> str:
+    key = str(e)
+    return {"claude-missing": tr("claudeMissing"), "para-mismatch": tr("paraMismatch"),
+            "lt-missing": tr("ltMissing"), "lt-nostart": tr("ltNoStart", lt.PORT)}.get(key, key)
+
+
 class Worker(QObject):
-    done = Signal(str, int, str)   # Ergebnis, Anzahl, Fehlertext
+    """Signale aus dem Hintergrund-Thread in den Haupt-Thread."""
+    done = Signal(object)    # dict mit result/count/error
+    status = Signal(str)     # Hinweis anzeigen (z. B. "LanguageTool wird gestartet")
+    update = Signal(str)     # neue Version installiert -> neu starten
 
 
 class App(QObject):
@@ -44,20 +71,30 @@ class App(QObject):
         self.settings, is_new = config.load()
         set_lang(self.settings.ui_lang)
         self.busy = False
+        self.job: dict = {}
         self.tip = TipWindow()
-        self.hotkeys = HotkeyWindow()
+        self.hotkeys = plat.HotkeyWindow()
         # Queued: Korrektur erst nach dem Windows-Ereignis starten, nicht mitten darin
         self.hotkeys.triggered.connect(self.on_hotkey, Qt.QueuedConnection)
         self._retry = QTimer(self, interval=5000, timeout=self._retry_hotkeys)
         self._failed: list[tuple[str, str]] = []
         self.worker = Worker()
         self.worker.done.connect(self._finish)
+        self.worker.status.connect(lambda m: self.show_tip(m))
+        self.worker.update.connect(self._restart_after_update)
 
         self.tray = QSystemTrayIcon(app_icon())
         self.tray.activated.connect(lambda r: self.show_settings() if r == QSystemTrayIcon.DoubleClick else None)
         self._build_menu()
         self.tray.show()
-        self.apply_settings()
+        log(f"Start {APP_NAME} ({'installiert' if is_installed_copy() else 'Entwicklung'})")
+        self.apply_settings(starting=True)
+        if is_installed_copy():
+            updater.cleanup(own_exe())
+            self._integrate()
+            QTimer.singleShot(UPDATE_DELAY_MS, self._check_update)
+        if "--updated" in sys.argv:
+            self.notify(tr("updOk", APP_NAME))
         if is_new or "/einstellungen" in sys.argv or "--settings" in sys.argv:
             QTimer.singleShot(300, self.show_settings)
 
@@ -70,7 +107,7 @@ class App(QObject):
         self._menu = m
         self.tray.setContextMenu(m)
 
-    def apply_settings(self):
+    def apply_settings(self, starting: bool = False):
         s = self.settings
         set_lang(s.ui_lang)
         self._build_menu()
@@ -87,9 +124,25 @@ class App(QObject):
             self._retry.start()   # z. B. laeuft noch die alte Version -> automatisch erneut versuchen
         else:
             self._retry.stop()
+        # LanguageTool-Server im Hintergrund vorwaermen bzw. abgewaehlt -> RAM freigeben
+        if s.lt_active and s.hk_lt:
+            if lt.installed():
+                lt.warm_up(BY_CODE[s.corr_lang].lt_code)
+        elif not starting:
+            threading.Thread(target=lt.stop_server, daemon=True).start()
+        if not starting and is_installed_copy():
+            self._integrate()
         self.tray.setToolTip(f"{APP_NAME}\nClaude: {s.hk_claude if s.claude_active else tr('notUsed')}\n"
                              f"LanguageTool: {s.hk_lt if s.lt_active else tr('notUsed')}\n"
                              f"{tr('language')}: {s.corr_lang}")
+
+    def _integrate(self):
+        """Autostart und Startmenue-Eintrag (ersetzt die Verknuepfungen von v1)."""
+        try:
+            plat.set_autostart(self.settings.autostart, own_exe())
+            plat.ensure_start_menu(own_exe())
+        except Exception as e:
+            log(f"Autostart/Startmenue: {e}")
 
     def _retry_hotkeys(self):
         still = []
@@ -114,6 +167,33 @@ class App(QObject):
             self.notify(f"Claude: {s.hk_claude if s.claude_active else tr('notUsed')}\n"
                         f"LanguageTool: {s.hk_lt if s.lt_active else tr('notUsed')}\n"
                         f"{tr('language')}: {lang_name(s.corr_lang, s.ui_lang)}", tr("saved"))
+
+    # ---------- Update ----------
+    def _check_update(self):
+        def run():
+            try:
+                found = updater.latest(plat.UPDATE_ASSET)
+                if not found:
+                    return
+                tag, url = found
+                log(f"Update gefunden: {tag}")
+                if updater.download_and_swap(url, own_exe()):
+                    self.worker.update.emit(tag)
+                else:
+                    log("Update verworfen (Datei ungueltig)")
+            except Exception as e:   # offline / GitHub nicht erreichbar -> still nichts tun
+                log(f"Update-Pruefung: {e.__class__.__name__}")
+        threading.Thread(target=run, daemon=True).start()
+
+    def _restart_after_update(self, tag: str):
+        if self.busy:   # laufende Korrektur nicht abbrechen
+            QTimer.singleShot(5000, lambda: self._restart_after_update(tag))
+            return
+        log(f"Neustart nach Update auf {tag}")
+        self.hotkeys.unregister_all()
+        self._lock.unlock()
+        QProcess.startDetached(str(own_exe()), ["--updated"])
+        self.qapp.quit()
 
     # ---------- Einblendungen ----------
     def notify(self, msg: str, title: str = APP_TITLE):
@@ -149,94 +229,174 @@ class App(QObject):
     def _copy_selection(self) -> str:
         self.qapp.clipboard().clear()
         self.qapp.processEvents()
-        send_ctrl("C")
+        plat.send_ctrl("C")
         return self._wait_clip_text()
+
+    def _clip_html(self) -> str:
+        md = self.qapp.clipboard().mimeData()
+        return htmlclip.fragment(md.html()) if md and md.hasHtml() else ""
+
+    def _set_clip(self, plain: str, html: str = "") -> bool:
+        """Zwischenablage setzen und pruefen (bis zu 5 Versuche) - nie eine leere/falsche Zwischenablage einfuegen."""
+        cb = self.qapp.clipboard()
+        for _ in range(5):
+            md = QMimeData()
+            if html:
+                md.setHtml(htmlclip.wrap(html))
+            md.setText(plain)
+            cb.setMimeData(md)
+            self.qapp.processEvents()
+            time.sleep(0.15)
+            if clip_norm(cb.text()) == clip_norm(plain) and clip_norm(plain):
+                return True
+            time.sleep(0.2)
+        return False
 
     # ---------- Korrektur ----------
     def on_hotkey(self, engine: str):
         log(f"Tastenkombination ausgeloest: {engine} (busy={self.busy})")
         if self.busy:
             return
-        if engine == "lt":
-            return message(tr("ltSoon"))
         self.busy = True
-        wait_modifiers_released()
-        self._saved = self._clip_backup()
-        self._hwnd = foreground_window()
-        self._text = self._copy_selection()
-        log(f"Markierung kopiert: {len(self._text)} Zeichen")
-        if not self._text:
-            self.qapp.clipboard().setMimeData(self._saved)
+        try:
+            plat.wait_modifiers_released()
+            hwnd = plat.foreground_window()
+            kind = plat.office_kind(hwnd)
+            if kind and self._start_office(engine, kind):
+                return
+            self._start_clipboard(engine, hwnd)
+        except Exception as e:
+            log(f"Fehler beim Start der Korrektur: {e!r}")
+            self.tip.hide()
+            self.busy = False
+            message(tr("corrErr", e), "error")
+
+    def _start_office(self, engine: str, kind: str) -> bool:
+        """Word/Outlook direkt im Dokument. False -> normaler Modus ueber die Zwischenablage."""
+        try:
+            job = plat.office_collect(kind)
+        except Exception as e:
+            log(f"{kind}: COM-Fehler {e!r}")
+            message(tr("wordFail", e), "warn")
+            return False
+        if job is None:
+            return False
+        log(f"{kind}: {len(job.texts)} Absaetze")
+        if not job.texts:
+            self.busy = False
+            return True
+        self.job = {"mode": "office", "engine": engine, "office": job}
+        self.show_tip(tr("correctingP", engine_name(engine), len(job.texts)))
+        lang = self.settings.corr_lang
+        self._run(lambda: correct.paragraphs(engine, job.texts, lang, self._lt_wait))
+        return True
+
+    def _start_clipboard(self, engine: str, hwnd: int):
+        saved = self._clip_backup()
+        text = self._copy_selection()
+        html = self._clip_html() if text else ""
+        log(f"Markierung kopiert: {len(text)} Zeichen, HTML={'ja' if html else 'nein'}")
+        if not text:
+            self.qapp.clipboard().setMimeData(saved)
             self.show_tip(tr("noSel"), 1500)
             self.busy = False
             return
-        self.show_tip(tr("correcting", "Claude"))
-        prompt = build_prompt(self.settings.corr_lang, " Keep all line breaks and blank lines exactly.")
-        threading.Thread(target=self._run_claude, args=(self._text, prompt), daemon=True).start()
+        self.job = {"mode": "clip", "engine": engine, "saved": saved, "hwnd": hwnd, "text": text, "html": html}
+        self.show_tip(tr("correcting", engine_name(engine)))
+        lang = self.settings.corr_lang
+        if html:
+            self._run(lambda: correct.html(engine, html, lang, self._lt_wait))
+        else:
+            self._run(lambda: correct.text(engine, text, lang, self._lt_wait))
 
-    def _run_claude(self, text: str, prompt: str):
-        try:
-            res, count = extract_result(call_claude(text, prompt))
-            self.worker.done.emit(res, count, "")
-        except ClaudeError as e:
-            self.worker.done.emit("", -1, tr("claudeMissing") if str(e) == "claude-missing" else str(e))
-        except Exception as e:   # z. B. Timeout
-            self.worker.done.emit("", -1, str(e))
+    def _lt_wait(self):
+        self.worker.status.emit(tr("ltStarting"))
 
-    def _finish(self, result: str, count: int, error: str):
-        log(f"Ergebnis: {len(result)} Zeichen, Fehler={count}, Problem={error[:200]!r}")
+    def _run(self, fn):
+        def target():
+            try:
+                res, count = fn()
+                self.worker.done.emit({"result": res, "count": count, "error": ""})
+            except (ClaudeError, lt.LTError) as e:
+                self.worker.done.emit({"result": None, "count": -1, "error": error_text(e)})
+            except Exception as e:   # z. B. Timeout, Netzwerk
+                self.worker.done.emit({"result": None, "count": -1, "error": f"{e.__class__.__name__}: {e}"})
+        threading.Thread(target=target, daemon=True).start()
+
+    def _finish(self, r: dict):
+        job = self.job
+        log(f"Ergebnis ({job.get('mode')}/{job.get('engine')}): Fehler={r['count']}, Problem={r['error'][:200]!r}")
         try:
             self.tip.hide()
-            cb = self.qapp.clipboard()
-            if error:
-                cb.setMimeData(self._saved)
-                message(tr("engineErr", "Claude", error), "warn")
-                return
-            if not result.strip():
-                cb.setMimeData(self._saved)
-                return
-            # Keine Aenderung -> gar nicht einfuegen
-            if result.strip(" \t\r\n") == self._text.strip(" \t\r\n"):
-                cb.setMimeData(self._saved)
-                self.show_count(0)
-                return
-            if self._text.endswith("\n"):
-                result += "\r\n"
-            # Sicherheitspruefung: dasselbe Fenster aktiv und noch exakt derselbe Text markiert?
-            unchanged = foreground_window() == self._hwnd and clip_norm(self._copy_selection()) == clip_norm(self._text)
-            time.sleep(0.3)   # Quellprogramm die Zwischenablage fertig schreiben lassen
-            ok = False
-            for _ in range(5):   # nie eine leere/falsche Zwischenablage einfuegen
-                cb.setText(result)
-                self.qapp.processEvents()
-                time.sleep(0.15)
-                if clip_norm(cb.text()) == clip_norm(result) and clip_norm(result):
-                    ok = True
-                    break
-                time.sleep(0.2)
-            if not ok:
-                cb.setMimeData(self._saved)
-                message(tr("clipFail"), "warn")
-                return
-            if not unchanged:
-                message(tr("selChanged"), "warn")   # korrigierter Text bleibt in der Zwischenablage
-                return
-            send_ctrl("V")
-            QTimer.singleShot(400, lambda saved=self._saved: cb.setMimeData(saved))
-            self.show_count(count)
+            if job.get("mode") == "office":
+                self._finish_office(job, r)
+            else:
+                self._finish_clip(job, r)
+        except Exception as e:
+            log(f"Fehler beim Einsetzen: {e!r}")
+            message(tr("corrErr", e), "error")
         finally:
+            self.job = {}
             self.busy = False
+
+    def _finish_office(self, job: dict, r: dict):
+        if r["error"]:
+            message(tr("engineErr", engine_name(job["engine"]), r["error"]), "warn")
+            return
+        skipped = plat.office_apply(job["office"], r["result"])
+        if skipped:
+            message(tr("paraSkipped", skipped), "warn", wait=False)
+        self.show_count(r["count"])
+
+    def _finish_clip(self, job: dict, r: dict):
+        cb = self.qapp.clipboard()
+        saved, text, html = job["saved"], job["text"], job["html"]
+        result, count = r["result"], r["count"]
+        if r["error"]:
+            cb.setMimeData(saved)
+            message(tr("engineErr", engine_name(job["engine"]), r["error"]), "warn")
+            return
+        if not result or not result.strip():
+            cb.setMimeData(saved)
+            return
+        # Keine Aenderung -> gar nicht einfuegen (nichts kann kaputtgehen)
+        if result.strip(" \t\r\n") == (html or text).strip(" \t\r\n"):
+            cb.setMimeData(saved)
+            self.show_count(0)
+            return
+        # Sicherheitspruefung: dasselbe Fenster aktiv und noch exakt derselbe Text markiert?
+        unchanged = plat.foreground_window() == job["hwnd"] and clip_norm(self._copy_selection()) == clip_norm(text)
+        time.sleep(0.3)   # Quellprogramm die Zwischenablage fertig schreiben lassen
+        if html:
+            frag = htmlclip.to_inline(result)
+            plain = htmlclip.to_plain(frag)
+        else:
+            frag, plain = "", result + ("\r\n" if text.endswith("\n") else "")
+        if not self._set_clip(plain, frag):
+            cb.setMimeData(saved)
+            message(tr("clipFail"), "warn")
+            return
+        if not unchanged:
+            message(tr("selChanged"), "warn")   # korrigierter Text bleibt in der Zwischenablage
+            return
+        plat.send_ctrl("V")
+        QTimer.singleShot(400, lambda: cb.setMimeData(saved))
+        self.show_count(count)
+
 
 
 def main():
     qapp = QApplication(sys.argv)
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setApplicationName(APP_TITLE)
-    lock = QLockFile(str(config.CONFIG_DIR / "app.lock"))
     config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    if not lock.tryLock(100):
+    lock = QLockFile(str(config.CONFIG_DIR / "app.lock"))
+    # nach einem Update kurz warten, bis die alte Version beendet ist
+    if not lock.tryLock(15000 if "--updated" in sys.argv else 100):
         return 0
     apply_dark(qapp)
     qapp.setWindowIcon(app_icon())
-    app = App(qapp)   # noqa: F841 - muss leben, solange die Anwendung laeuft
+    app = App(qapp)
+    app._lock = lock
     return qapp.exec()
+

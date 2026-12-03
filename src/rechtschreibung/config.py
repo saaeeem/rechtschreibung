@@ -26,6 +26,7 @@ class Settings:
     hk_lt: str = DEFAULT_HK_LT
     show_tray: bool = True    # Meldung unten rechts
     show_tip: bool = True     # Hinweis neben dem Text
+    autostart: bool = True    # mit Windows starten (nur die installierte .exe)
 
     def save(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)

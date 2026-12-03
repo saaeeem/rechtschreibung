@@ -1,24 +1,38 @@
-"""Windows-Sonderteil: globale Tastenkombinationen (RegisterHotKey), Tasten senden, aktives Fenster."""
+"""Windows-Sonderteil: Tastenkombinationen (RegisterHotKey), Tasten senden, aktives Fenster/Programm,
+Word/Outlook ueber COM, Java/LanguageTool-Prozesse, Autostart- und Startmenue-Verknuepfungen.
+
+Linux (v2.1) und macOS (v2.2) bekommen je ein eigenes Modul mit denselben Funktionsnamen."""
 
 import ctypes
+import os
+import shutil
+import subprocess
 import time
 from ctypes import wintypes
+from dataclasses import dataclass, field
+from pathlib import Path
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
 user32 = ctypes.WinDLL("user32", use_last_error=True)
+kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+NO_WINDOW = subprocess.CREATE_NO_WINDOW
 WM_HOTKEY = 0x0312
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
 KEYEVENTF_KEYUP = 0x2
+UPDATE_ASSET = "Rechtschreibung.exe"   # Datei im GitHub-Release fuer diese Plattform
 
 _NAMED_KEYS = {"SPACE": 0x20, "INS": 0x2D, "INSERT": 0x2D, "DEL": 0x2E, "DELETE": 0x2E, "HOME": 0x24, "END": 0x23,
                "PGUP": 0x21, "PGDOWN": 0x22, "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
                "PAUSE": 0x13, "PRINT": 0x2C}
 
 
+# ====================================================================
+# Tastenkombinationen
+# ====================================================================
 def parse_hotkey(seq: str) -> tuple[int, int] | None:
     """'Ctrl+Alt+Q' -> (Modifier, VirtualKey). None, wenn nicht unterstuetzt."""
     if not seq:
@@ -47,15 +61,17 @@ class HotkeyWindow(QWidget):
     def __init__(self):
         super().__init__()
         self._ids: dict[int, str] = {}
+        self._next = 1
         self.winId()  # natives Fenster erzeugen
 
     def register(self, name: str, seq: str) -> bool:
         parsed = parse_hotkey(seq)
         if not parsed:
             return False
-        hid = len(self._ids) + 1
+        hid = self._next
         if not user32.RegisterHotKey(int(self.winId()), hid, parsed[0] | MOD_NOREPEAT, parsed[1]):
             return False
+        self._next += 1
         self._ids[hid] = name
         return True
 
@@ -95,3 +111,205 @@ def send_ctrl(letter: str) -> None:
 
 def foreground_window() -> int:
     return int(user32.GetForegroundWindow() or 0)
+
+
+def window_process_name(hwnd: int) -> str:
+    """Programmdatei des Fensters in Kleinbuchstaben, z. B. 'winword.exe'. Leer bei Fehler."""
+    pid = wintypes.DWORD()
+    user32.GetWindowThreadProcessId(wintypes.HWND(hwnd), ctypes.byref(pid))
+    h = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(1024)
+        size = wintypes.DWORD(len(buf))
+        if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+            return Path(buf.value).name.lower()
+        return ""
+    finally:
+        kernel32.CloseHandle(h)
+
+
+# ====================================================================
+# Word / Outlook: direkt im Dokument (Absatz fuer Absatz, Formatierung bleibt)
+# ====================================================================
+@dataclass
+class OfficeJob:
+    app: object                                     # Word.Application (fuer Rueckgaengig)
+    ranges: list = field(default_factory=list)      # Word-Ranges der nicht leeren Absaetze
+    texts: list[str] = field(default_factory=list)  # Originaltexte, gleiche Reihenfolge
+
+
+def office_kind(hwnd: int) -> str:
+    """'word', 'outlook' oder '' fuer das Fenster."""
+    return {"winword.exe": "word", "outlook.exe": "outlook"}.get(window_process_name(hwnd), "")
+
+
+def _office_selection(kind: str):
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    if kind == "word":
+        return win32com.client.GetActiveObject("Word.Application").Selection
+    ol = win32com.client.GetActiveObject("Outlook.Application")
+    doc = None
+    for get in (lambda: ol.ActiveInlineResponseWordEditor,            # nicht immer vorhanden
+                lambda: ol.ActiveExplorer().ActiveInlineResponseWordEditor,
+                lambda: ol.ActiveInspector().WordEditor):
+        try:
+            doc = get()
+        except Exception:
+            doc = None
+        if doc is not None:
+            break
+    if doc is None:
+        return None
+    return doc.Windows.Item(1).Selection
+
+
+def _trim_range(r):
+    """Absatzzeichen, Tabellenzellen-Ende usw. am Schluss nicht mitnehmen."""
+    while r.End > r.Start:
+        t = r.Text or ""
+        if t and t[-1] in "\r\n\x07":
+            r.MoveEnd(1, -1)   # wdCharacter
+        else:
+            break
+    return r
+
+
+def office_collect(kind: str) -> OfficeJob | None:
+    """Markierte Absaetze einsammeln. None = keine Markierung/kein Dokument -> Zwischenablage verwenden."""
+    sel = _office_selection(kind)
+    if sel is None or sel.Start == sel.End:
+        return None
+    if sel.Paragraphs.Count == 1:
+        ranges = [_trim_range(sel.Range.Duplicate)]
+    else:
+        paras = sel.Paragraphs
+        ranges = [_trim_range(paras.Item(i).Range.Duplicate) for i in range(1, paras.Count + 1)]
+    job = OfficeJob(app=sel.Application)
+    for r in ranges:
+        t = r.Text or ""
+        if t.strip():
+            job.ranges.append(r)
+            job.texts.append(t)
+    return job
+
+
+def office_apply(job: OfficeJob, results: list[str]) -> int:
+    """Korrigierte Absaetze einsetzen. Absaetze, die sich inzwischen geaendert haben, bleiben unberuehrt.
+    Rueckgabe: Anzahl uebersprungener (veraenderter) Absaetze."""
+    skipped = 0
+    try:
+        job.app.UndoRecord.StartCustomRecord("Rechtschreibung")   # ein Schritt fuer Ctrl+Z
+    except Exception:
+        pass
+    try:
+        for r, old, new in zip(job.ranges, job.texts, results):
+            new = new.replace("\r\n", "\v").replace("\n", "\v")   # Zeilenumbruch innerhalb des Absatzes
+            if not new or new == old:
+                continue
+            if (r.Text or "") != old:          # Benutzer hat waehrend der Korrektur hier geschrieben
+                skipped += 1
+                continue
+            r.Text = new
+    finally:
+        try:
+            job.app.UndoRecord.EndCustomRecord()
+        except Exception:
+            pass
+    return skipped
+
+
+# ====================================================================
+# Java / LanguageTool-Prozesse
+# ====================================================================
+def find_java() -> str | None:
+    """javaw.exe (Java 17+ empfohlen) an den ueblichen Orten suchen."""
+    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    bases = [os.environ.get("JAVA_HOME", ""), os.path.join(pf, "Microsoft"), os.path.join(pf, "Eclipse Adoptium"),
+             os.path.join(pf, "Java"), os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs")]
+    for base in bases:
+        if base and os.path.isdir(base):
+            for p in Path(base).rglob("javaw.exe"):
+                return str(p)
+    return shutil.which("javaw")
+
+
+def kill_processes(cmdline_contains: str) -> int:
+    """Beendet nur Java-Prozesse, deren Befehlszeile den Text enthaelt (keine anderen Java-Programme)."""
+    n = 0
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        wmi = win32com.client.GetObject("winmgmts:")
+        for p in wmi.ExecQuery("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name LIKE 'java%'"):
+            if cmdline_contains in (p.CommandLine or ""):
+                try:
+                    os.kill(int(p.ProcessId), 9)
+                    n += 1
+                except OSError:
+                    pass
+    except Exception:
+        pass
+    return n
+
+
+def run_script_in_console(script: Path) -> None:
+    """PowerShell-Skript sichtbar in einem eigenen Fenster starten (z. B. LanguageTool-Installation)."""
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
+                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+# ====================================================================
+# Autostart und Startmenue
+# ====================================================================
+def _programs_dir() -> Path:
+    return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
+
+
+AUTOSTART_LNK = _programs_dir() / "Startup" / "Rechtschreibung.lnk"
+MENU_LNK = _programs_dir() / "Rechtschreibung - Einstellungen.lnk"
+OLD_MENU_LNK = _programs_dir() / "Rechtschreibung - Tastenkombinationen.lnk"   # v1
+
+
+def _shortcut(lnk: Path, target: Path, args: str = "") -> None:
+    import pythoncom
+    import win32com.client
+    pythoncom.CoInitialize()
+    s = win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(lnk))
+    s.TargetPath = str(target)
+    s.Arguments = args
+    s.WorkingDirectory = str(target.parent)
+    s.Save()
+
+
+def _shortcut_target(lnk: Path) -> str:
+    try:
+        import pythoncom
+        import win32com.client
+        pythoncom.CoInitialize()
+        s = win32com.client.Dispatch("WScript.Shell").CreateShortcut(str(lnk))
+        return f"{s.TargetPath} {s.Arguments}".strip()
+    except Exception:
+        return ""
+
+
+def set_autostart(enabled: bool, exe: Path) -> None:
+    """Autostart-Verknuepfung setzen/entfernen. Ersetzt auch eine alte Verknuepfung auf Rechtschreibung.ahk (v1)."""
+    if enabled:
+        if _shortcut_target(AUTOSTART_LNK).lower() != str(exe).lower():
+            AUTOSTART_LNK.parent.mkdir(parents=True, exist_ok=True)
+            _shortcut(AUTOSTART_LNK, exe)
+    elif AUTOSTART_LNK.exists():
+        AUTOSTART_LNK.unlink()
+
+
+def ensure_start_menu(exe: Path) -> None:
+    """Startmenue-Eintrag zum Oeffnen der Einstellungen; der Eintrag von v1 wird entfernt."""
+    if _shortcut_target(MENU_LNK).lower() != f"{exe} --settings".lower():
+        _shortcut(MENU_LNK, exe, "--settings")
+    if OLD_MENU_LNK.exists():
+        OLD_MENU_LNK.unlink()

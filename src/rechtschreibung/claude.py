@@ -46,7 +46,16 @@ def find_claude() -> str | None:
               Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"):
         if p.exists():
             return str(p)
-    return shutil.which("claude")
+    found = shutil.which("claude")
+    if found:
+        return found
+    # Claude-Desktop-App bringt eine eigene claude.exe mit (neuste verwenden)
+    data = Path(os.environ.get("LOCALAPPDATA", "")) / "Claude-Data"
+    if data.is_dir():
+        exes = sorted(data.rglob("claude.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if exes:
+            return str(exes[0])
+    return None
 
 
 class ClaudeError(Exception):

@@ -1,14 +1,44 @@
 """Oberflaeche: Darkmode, Einstellungsfenster, Hinweis neben dem Text, Meldungen."""
 
+import tempfile
+import urllib.request
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPalette, QPixmap, QFont
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFormLayout, QGroupBox, QHBoxLayout,
                                QKeySequenceEdit, QLabel, QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
-from . import APP_NAME, APP_TITLE
+from . import APP_NAME, APP_TITLE, REPO
+from . import languagetool as lt
 from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
 from .i18n import tr
 from .languages import CORR_LANGS, UI_LANGS, lang_name
+from .paths import is_installed_copy, resource
+from .platform_win import run_script_in_console
+
+
+def lt_installer() -> Path | None:
+    """Installationsskript fuer LanguageTool: mitgeliefert, sonst vom neusten Release laden."""
+    p = resource("LanguageTool-Installieren.ps1")
+    if p.exists():
+        return p
+    tmp = Path(tempfile.gettempdir()) / "LanguageTool-Installieren.ps1"
+    try:
+        url = f"https://github.com/{REPO}/releases/latest/download/LanguageTool-Installieren.ps1"
+        with urllib.request.urlopen(url, timeout=15) as r:
+            tmp.write_bytes(r.read())
+        return tmp
+    except Exception:
+        return None
+
+
+def ask(text: str, parent: QWidget | None = None) -> bool:
+    """Ja/Nein-Frage, True bei Ja."""
+    box = QMessageBox(QMessageBox.Question, APP_TITLE, text, QMessageBox.Yes | QMessageBox.No, parent)
+    box.setDefaultButton(QMessageBox.Yes)
+    box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+    return box.exec() == QMessageBox.Yes
 
 def system_accent(default: str = "#4C8DFF") -> str:
     """Akzentfarbe von Windows (Einstellungen > Personalisierung > Farben), sonst Blau."""
@@ -163,6 +193,10 @@ class SettingsDialog(QDialog):
         self.cb_tip.setChecked(s.show_tip)
         nl.addWidget(self.cb_tray)
         nl.addWidget(self.cb_tip)
+        self.cb_auto = QCheckBox(tr("autostart") + ("" if is_installed_copy() else "  " + tr("autostartDev")))
+        self.cb_auto.setChecked(s.autostart)
+        self.cb_auto.setEnabled(is_installed_copy())
+        nl.addWidget(self.cb_auto)
         lay.addWidget(notif)
 
         info = QLabel(tr("privacy") + "\n\n" + APP_NAME)
@@ -222,9 +256,23 @@ class SettingsDialog(QDialog):
         for active, k in ((use_cl, c), (use_lt, l)):
             if active and k and not any(m in k for m in ("Ctrl+", "Alt+", "Meta+")):
                 return message(tr("needMod", k), "warn", self)
+        # LanguageTool gewaehlt, aber nicht installiert -> nach Rueckfrage installieren
+        if use_lt and not lt.installed():
+            script = lt_installer()
+            if not script:
+                message(tr("ltNoScript"), "warn", self)
+                use_lt = False
+            elif ask(tr("ltAsk"), self):
+                run_script_in_console(script)
+            else:
+                use_lt = False
+            if not use_lt and not (use_cl and c):
+                self.cb_lt.setChecked(False)
+                return message(tr("needOne"), "warn", self)
         s = self.s
         s.ui_lang, s.corr_lang = self.ui_lang.currentData(), self.corr_lang.currentData()
         s.claude_active, s.hk_claude, s.lt_active, s.hk_lt = use_cl, c, use_lt, l
         s.show_tray, s.show_tip = self.cb_tray.isChecked(), self.cb_tip.isChecked()
+        s.autostart = self.cb_auto.isChecked()
         s.save()
         self.accept()
