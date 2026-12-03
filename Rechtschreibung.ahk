@@ -1,36 +1,59 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-; Rechtschreibkorrektur (Deutsch Schweiz) fuer markierten Text mit zwei Tastenkombinationen:
+; Rechtschreibkorrektur fuer markierten Text mit zwei Tastenkombinationen:
 ;  - Claude (Claude Code CLI, Abo, beste Qualitaet)
 ;  - LanguageTool (gratis, lokaler Server auf diesem PC)
 ; Quelle und Updates: https://github.com/saaeeem/rechtschreibung (Releases). Ohne Gewaehr, siehe LICENSE.
-; Tastenkombinationen: Einstellungsfenster (Tray-Menue, Startmenue-Verknuepfung, Parameter /einstellungen).
+; Einstellungen (Sprache, Korrektursprache, Tastenkombinationen, Einblendungen): Tray-Menue,
+; Startmenue-Verknuepfung oder Parameter /einstellungen.
 ; In Word/Outlook wird Absatz fuer Absatz direkt im Dokument ersetzt,
 ; damit Aufzaehlungen, Absatzformate und Layout erhalten bleiben.
 ; Ueberall sonst: kopieren -> korrigieren -> pruefen -> einfuegen.
 
-global PROMPT := "Korrigiere Rechtschreibung, Grammatik und Zeichensetzung nach Schweizer Rechtschreibung (de-CH, ss statt Eszett). "
-    . "Behalte Inhalt, Stil und Wortwahl bei. "
-    . "Fuege keine Bindestriche, Gedankenstriche oder langen Striche hinzu, die im Original nicht vorhanden sind (z. B. 4G Router bleibt 4G Router), und ersetze vorhandene Striche nicht durch andere Strichzeichen. "
-    . "Gib ausschliesslich den korrigierten Text aus, ohne Kommentar, ohne Erklaerung der Korrekturen, ohne Anfuehrungszeichen."
-global COUNT_HINT := " Aufbau der Antwort: erste Zeile <<<TEXT>>>, dann nur der korrigierte Text, dann eine eigene Zeile <<<ENDE>>>, "
-    . "dann eine eigene Zeile <<<FEHLER:n>>>, wobei n die Anzahl der korrigierten Fehler ist. Sonst nichts, keine Erklaerungen."
+; ---------- Version ----------
+; Schema: saaeeem-rechtschreibung_v<Haupt>.<Neben>-<Jahr>. Bei jedem Release APP_VERSION erhoehen.
+global APP_VERSION := "v1.1"
+global APP_YEAR := "2026"
+global APP_NAME := "saaeeem-rechtschreibung_" APP_VERSION "-" APP_YEAR
+global APP_TITLE := "Rechtschreibung"
 
 ; ---------- Einstellungen (pro Geraet, lokal) ----------
 global SETTINGS_FILE := EnvGet("LOCALAPPDATA") "\Programs\Rechtschreibung\settings.ini"
 global DEFAULT_HK_CLAUDE := "^!q"
 global DEFAULT_HK_LT := "^!w"
+global UI_LANGS := ["en", "de"]                          ; Oberflaeche, Standard Englisch
+global UI_LANG_NAMES := ["English", "Deutsch"]
+; Korrektursprachen: Code -> [Name Deutsch, Name Englisch, LanguageTool-Code, Regel fuer Claude (ASCII, ohne Anfuehrungszeichen)]
+global CORR_LANGS := ["en-US", "en-GB", "de-CH", "de-DE", "de-AT", "fr-CH", "fr-FR", "it-IT", "es-ES"]
+global CORR_INFO := Map(
+    "en-US", ["Englisch (USA)", "English (US)", "en-US", "American English spelling (e.g. color, organize)."],
+    "en-GB", ["Englisch (Grossbritannien)", "English (UK)", "en-GB", "British English spelling (e.g. colour, organise)."],
+    "de-CH", ["Deutsch (Schweiz)", "German (Switzerland)", "de-CH", "Swiss Standard German: always write ss instead of Eszett."],
+    "de-DE", ["Deutsch (Deutschland)", "German (Germany)", "de-DE", "Standard German as used in Germany, with Eszett where required."],
+    "de-AT", ["Deutsch (Österreich)", "German (Austria)", "de-AT", "Austrian Standard German, with Eszett where required; Austrian words such as Jaenner are correct."],
+    "fr-CH", ["Französisch (Schweiz)", "French (Switzerland)", "fr", "Swiss French: septante, huitante and nonante are correct."],
+    "fr-FR", ["Französisch (Frankreich)", "French (France)", "fr", "French as used in France."],
+    "it-IT", ["Italienisch", "Italian", "it", "Standard Italian."],
+    "es-ES", ["Spanisch", "Spanish", "es", "Standard Spanish (Spain)."])
+global UI_LANG := "en", CORR_LANG := "en-US"
+global CLAUDE_ACTIVE := true, LT_ACTIVE := false
+global SHOW_TRAY := true                ; Meldungen unten rechts (Windows-Benachrichtigung)
+global SHOW_TIP := true                 ; Hinweise neben dem Text (ToolTip)
+global HK_CLAUDE := "", HK_LT := ""
+global SETTINGS_GUI := ""
+
+; ---------- LanguageTool ----------
 ; LanguageTool laeuft IMMER lokal (Wunsch des Benutzers: kein Text an externe Server).
-; Installation: %LOCALAPPDATA%\Programs\LanguageTool (durch Einrichten.ps1), Java noetig.
-; Der Server wird beim Start im Hintergrund gestartet (EnsureLTServer).
+; Installation: %LOCALAPPDATA%\Programs\LanguageTool (LanguageTool-Installieren.ps1), Java 17+ noetig.
 global LT_PORT := 8081
 ; 127.0.0.1 statt "localhost": WinHttp versucht bei "localhost" zuerst IPv6 und haengt dann bis zum Timeout
 global LT_URL := "http://127.0.0.1:" LT_PORT "/v2/check"
 global LT_DIR := EnvGet("LOCALAPPDATA") "\Programs\LanguageTool"
-global HK_CLAUDE := "", HK_LT := ""
-global LT_ACTIVE := false               ; Haken "LanguageTool verwenden" (settings.ini [LanguageTool] Aktiv)
 global BUSY := false
 global REGISTERED := []                 ; aktuell registrierte Tastenkombinationen
+
+; ---------- Darstellung (Darkmode) ----------
+global DARK_BG := "202020", DARK_TEXT := "E8E8E8", DARK_DIM := "9A9A9A"
 
 ; ---------- Update (GitHub-Releases) ----------
 ; Lokal (%LOCALAPPDATA%\Programs\Rechtschreibung) liegt immer nur 1 Version.
@@ -40,14 +63,69 @@ global REGISTERED := []                 ; aktuell registrierte Tastenkombination
 global RELEASE_URL := "https://github.com/saaeeem/rechtschreibung/releases/latest/download/"
 global UPDATE_DELAY := 20000            ; ms nach dem Start
 
+; ---------- Texte der Oberflaeche (Deutsch / Englisch) ----------
+global TEXTS := Map(
+    "settings",      ["Einstellungen", "Settings"],
+    "intro",         ["Markierten Text per Tastenkombination korrigieren.`nIn ein Tastenfeld klicken und die gewünschte Kombination drücken.", "Correct selected text with a key combination.`nClick into a key field and press the desired combination."],
+    "uiLang",        ["Sprache der Oberfläche:", "Interface language:"],
+    "corrLang",      ["Korrektursprache:", "Correction language:"],
+    "useClaude",     ["Claude verwenden (beste Qualität, Claude-Abo nötig)", "Use Claude (best quality, Claude subscription required)"],
+    "claudeKey",     ["Tastenkombination Claude:", "Key combination Claude:"],
+    "useLt",         ["LanguageTool verwenden (gratis, lokal auf diesem PC)", "Use LanguageTool (free, runs locally on this PC)"],
+    "ltKey",         ["Tastenkombination LanguageTool:", "Key combination LanguageTool:"],
+    "ltInfo",        ["Benötigt Java 17 und LanguageTool (ca. 240 MB Download), belegt im Betrieb ca. 0,3–0,7 GB RAM.", "Requires Java 17 and LanguageTool (approx. 240 MB download), uses approx. 0.3–0.7 GB RAM while running."],
+    "notif",         ["Einblendungen:", "Notifications:"],
+    "showTray",      ["Meldungen unten rechts (Windows-Benachrichtigung)", "Messages at the bottom right (Windows notification)"],
+    "showTip",       ["Hinweise neben dem Text (Status und Ergebnis)", "Hints next to the text (status and result)"],
+    "privacy",       ["Claude: Text wird an Anthropic gesendet. LanguageTool: Text bleibt auf diesem PC.`nTastenfeld leer lassen = Kombination deaktiviert.`nÄndern jederzeit über das Tray-Symbol oder das Startmenü.", "Claude: text is sent to Anthropic. LanguageTool: text stays on this PC.`nLeave a key field empty to disable it.`nChange anytime via the tray icon or the Start menu."],
+    "save",          ["Speichern", "Save"],
+    "defaults",      ["Standardwerte", "Defaults"],
+    "cancel",        ["Abbrechen", "Cancel"],
+    "yes",           ["Ja", "Yes"],
+    "no",            ["Nein", "No"],
+    "needOne",       ["Bitte mindestens eine Korrektur (Claude oder LanguageTool) mit Tastenkombination aktivieren.", "Please enable at least one correction (Claude or LanguageTool) with a key combination."],
+    "diffKeys",      ["Die beiden Tastenkombinationen müssen verschieden sein.", "The two key combinations must be different."],
+    "needMod",       ["Bitte eine Kombination mit Ctrl oder Alt verwenden (z. B. Ctrl+Alt+Q),`nsonst wird die Taste beim normalen Schreiben ausgelöst: {1}", "Please use a combination with Ctrl or Alt (e.g. Ctrl+Alt+Q),`notherwise the key fires while typing normally: {1}"],
+    "ltNoScript",    ["LanguageTool ist nicht installiert und das Installationsskript konnte nicht geladen werden.`nBesteht eine Internetverbindung? LanguageTool bleibt deaktiviert.", "LanguageTool is not installed and the installation script could not be downloaded.`nIs there an internet connection? LanguageTool stays disabled."],
+    "ltAsk",         ["LanguageTool ist auf diesem PC noch nicht installiert.`n`nJetzt installieren?`n- Java 17 (Microsoft OpenJDK, Administrator-Abfrage)`n- LanguageTool von languagetool.org (ca. 240 MB)`n`nDie Installation läuft in einem eigenen Fenster.", "LanguageTool is not installed on this PC yet.`n`nInstall now?`n- Java 17 (Microsoft OpenJDK, administrator prompt)`n- LanguageTool from languagetool.org (approx. 240 MB)`n`nThe installation runs in its own window."],
+    "saved",         ["Einstellungen gespeichert", "Settings saved"],
+    "hkFail",        ["Diese Tastenkombination(en) konnten nicht aktiviert werden:`n{1}", "These key combination(s) could not be activated:`n{1}"],
+    "menuSettings",  ["Einstellungen …", "Settings …"],
+    "menuExit",      ["Beenden", "Exit"],
+    "off",           ["(aus)", "(off)"],
+    "notUsed",       ["(nicht verwendet)", "(not used)"],
+    "language",      ["Sprache", "Language"],
+    "updBad",        ["Neue Version enthält Fehler – nicht installiert", "New version contains errors – not installed"],
+    "updOk",         ["Neue Version installiert: {1}", "New version installed: {1}"],
+    "wordFail",      ["Word-Korrektur fehlgeschlagen: {1}`nEs wird der normale Modus verwendet.", "Word correction failed: {1}`nFalling back to normal mode."],
+    "corrErr",       ["Fehler bei der Korrektur: {1}`nEs wurde nichts geändert.", "Error during correction: {1}`nNothing was changed."],
+    "correcting",    ["{1}: korrigiere …", "{1}: correcting …"],
+    "correctingP",   ["{1}: korrigiere {2} Absatz/Absätze …", "{1}: correcting {2} paragraph(s) …"],
+    "paraMismatch",  ["Antwort von Claude passte nicht zur Absatzanzahl – nichts geändert.", "Claude's answer did not match the number of paragraphs – nothing changed."],
+    "noSel",         ["Kein Text markiert", "No text selected"],
+    "engineErr",     ["{1} nicht erreichbar oder Fehler:`n{2}`n`nEs wurde nichts geändert.", "{1} not reachable or error:`n{2}`n`nNothing was changed."],
+    "clipFail",      ["Die Zwischenablage konnte nicht zuverlässig gesetzt werden.`nEs wurde nichts eingefügt oder geändert. Bitte nochmals versuchen.", "The clipboard could not be set reliably.`nNothing was pasted or changed. Please try again."],
+    "selChanged",    ["Die Markierung hat sich während der Korrektur geändert (anderes Fenster oder andere Stelle angeklickt).`n`nEs wurde nichts eingefügt oder geändert.`nDer korrigierte Text liegt in der Zwischenablage: Text wieder markieren und Ctrl+V drücken.", "The selection changed during the correction (another window or position was clicked).`n`nNothing was pasted or changed.`nThe corrected text is on the clipboard: select the text again and press Ctrl+V."],
+    "cntDone",       ["Korrektur fertig", "Correction done"],
+    "cntNone",       ["Keine Fehler gefunden", "No errors found"],
+    "cntOne",        ["1 Fehler korrigiert", "1 error corrected"],
+    "cntMany",       ["{1} Fehler korrigiert", "{1} errors corrected"],
+    "claudeMissing", ["claude.exe nicht gefunden. Bitte Claude Code CLI installieren.", "claude.exe not found. Please install the Claude Code CLI."],
+    "claudeFail",    ["Korrektur fehlgeschlagen (Exit {1}).`n{2}", "Correction failed (exit {1}).`n{2}"],
+    "ltStatus",      ["LanguageTool antwortet mit Status {1}: {2}", "LanguageTool answered with status {1}: {2}"],
+    "ltMissing",     ["LanguageTool ist auf diesem PC nicht installiert (Java oder LanguageTool fehlt).`nIn den Einstellungen «LanguageTool verwenden» anhaken, dann wird es installiert.", "LanguageTool is not installed on this PC (Java or LanguageTool missing).`nTick «Use LanguageTool» in the settings to install it."],
+    "ltStarting",    ["LanguageTool wird gestartet …", "Starting LanguageTool …"],
+    "ltNoStart",     ["Der lokale LanguageTool-Server startet nicht (Port {1}).", "The local LanguageTool server does not start (port {1})."])
+
 ; ---------- Start (MUSS nach allen globalen Variablen stehen) ----------
-SetTimer(CheckForUpdate, -UPDATE_DELAY)
+EnableDarkMenus()
 LoadSettings()
 RegisterHotkeys()
 SetupTray()
+SetTimer(CheckForUpdate, -UPDATE_DELAY)
 if (LT_ACTIVE && HK_LT != "")
     SetTimer(() => EnsureLTServer(false), -2000)   ; LanguageTool-Server im Hintergrund vorwaermen
-; Einstellungsfenster beim ersten Start (neue Installation / Update auf diese Version) oder mit /einstellungen
+; Einstellungsfenster beim ersten Start (neue Installation) oder mit /einstellungen
 if (!FileExist(SETTINGS_FILE) || HasArg("/einstellungen"))
     ShowSettings()
 
@@ -56,6 +134,14 @@ HasArg(name) {
         if (a = name)
             return true
     return false
+}
+
+; Text in der Sprache der Oberflaeche, {1} {2} ... werden ersetzt
+Tr(key, args*) {
+    s := TEXTS[key][UI_LANG = "de" ? 1 : 2]
+    for i, a in args
+        s := StrReplace(s, "{" i "}", a)
+    return s
 }
 
 ; ====================================================================
@@ -75,16 +161,17 @@ CheckForUpdate() {
             return                       ; bereits aktuell
         ; Neue Version pruefen - fehlerhafte Versionen werden nicht installiert
         if (RunWait('"' A_AhkPath '" /ErrorStdOut /validate "' tmp '"', , "Hide") != 0) {
-            TrayTip("Neue Version enthaelt Fehler - nicht installiert", "Rechtschreibung")
+            Notify(Tr("updBad"))
             return
         }
         ; Installationsskript fuer LanguageTool gleich mit aktualisieren (Fehler hier sind egal)
         if DownloadFile(RELEASE_URL "LanguageTool-Installieren.ps1", A_Temp "\rs_lt.ps1")
             try FileCopy(A_Temp "\rs_lt.ps1", A_ScriptDir "\LanguageTool-Installieren.ps1", 1)
         FileCopy(tmp, A_ScriptFullPath, 1)
+        newName := RegExMatch(newCode, 'APP_VERSION := "([^"]+)"', &m) ? m[1] : ""
     } catch
         return
-    TrayTip("Neue Version installiert", "Rechtschreibung")
+    Notify(Tr("updOk", newName))
     Sleep(1500)
     Reload()
 }
@@ -113,10 +200,22 @@ DownloadFile(url, path) {
 ; Einstellungen, Tastenkombinationen, Tray
 ; ====================================================================
 LoadSettings() {
-    global HK_CLAUDE, HK_LT, LT_ACTIVE
+    global HK_CLAUDE, HK_LT, LT_ACTIVE, CLAUDE_ACTIVE, UI_LANG, CORR_LANG, SHOW_TRAY, SHOW_TIP
+    ; Bestehende Installationen (settings.ini ohne Sprache) bleiben bei Deutsch / de-CH,
+    ; neue Installationen starten mit Englisch.
+    existing := FileExist(SETTINGS_FILE) != ""
     HK_CLAUDE := IniRead(SETTINGS_FILE, "Tasten", "Claude", DEFAULT_HK_CLAUDE)
     HK_LT := IniRead(SETTINGS_FILE, "Tasten", "LanguageTool", DEFAULT_HK_LT)
+    CLAUDE_ACTIVE := IniRead(SETTINGS_FILE, "Claude", "Aktiv", "1") = "1"
     LT_ACTIVE := IniRead(SETTINGS_FILE, "LanguageTool", "Aktiv", "0") = "1"
+    UI_LANG := IniRead(SETTINGS_FILE, "Sprache", "Oberflaeche", existing ? "de" : "en")
+    CORR_LANG := IniRead(SETTINGS_FILE, "Sprache", "Korrektur", existing ? "de-CH" : "en-US")
+    if (UI_LANG != "de" && UI_LANG != "en")
+        UI_LANG := "en"
+    if !CORR_INFO.Has(CORR_LANG)
+        CORR_LANG := "en-US"
+    SHOW_TRAY := IniRead(SETTINGS_FILE, "Anzeige", "Benachrichtigung", "1") = "1"
+    SHOW_TIP := IniRead(SETTINGS_FILE, "Anzeige", "Hinweis", "1") = "1"
 }
 
 LTInstalled() {
@@ -134,13 +233,15 @@ LTInstallerPath() {
     return DownloadFile(RELEASE_URL "LanguageTool-Installieren.ps1", tmp) ? tmp : ""
 }
 
+CorrLangName(code) => CORR_INFO[code][UI_LANG = "de" ? 1 : 2]
+
 RegisterHotkeys() {
     global REGISTERED
     for k in REGISTERED
         try Hotkey(k, "Off")
     REGISTERED := []
     errors := ""
-    if (HK_CLAUDE != "") {
+    if (CLAUDE_ACTIVE && HK_CLAUDE != "") {
         try {
             Hotkey(HK_CLAUDE, (*) => RunCorrection("claude"), "On")
             REGISTERED.Push(HK_CLAUDE)
@@ -155,131 +256,272 @@ RegisterHotkeys() {
             errors .= "LanguageTool: " HotkeyText(HK_LT) "`n"
     }
     if (errors != "")
-        MsgBox("Diese Tastenkombination(en) konnten nicht aktiviert werden:`n" errors, "Rechtschreibung", 0x40030)
-    A_IconTip := "Rechtschreibung`nClaude: " HotkeyText(HK_CLAUDE) "`nLanguageTool: " (LT_ACTIVE ? HotkeyText(HK_LT) : "(nicht verwendet)")
+        DarkMsg(Tr("hkFail", errors), "warn")
+    A_IconTip := APP_NAME "`nClaude: " (CLAUDE_ACTIVE ? HotkeyText(HK_CLAUDE) : Tr("notUsed"))
+        . "`nLanguageTool: " (LT_ACTIVE ? HotkeyText(HK_LT) : Tr("notUsed"))
+        . "`n" Tr("language") ": " CORR_LANG
 }
 
 ; "^!q" -> "Ctrl+Alt+Q"
 HotkeyText(hk) {
     if (hk = "")
-        return "(aus)"
-    t := ""
+        return Tr("off")
+    s := ""
     loop parse hk {
         c := A_LoopField
         if (c = "^")
-            t .= "Ctrl+"
+            s .= "Ctrl+"
         else if (c = "!")
-            t .= "Alt+"
+            s .= "Alt+"
         else if (c = "+")
-            t .= "Shift+"
+            s .= "Shift+"
         else if (c = "#")
-            t .= "Win+"
+            s .= "Win+"
         else {
-            t .= StrUpper(SubStr(hk, A_Index))
+            s .= StrUpper(SubStr(hk, A_Index))
             break
         }
     }
-    return t
+    return s
 }
 
 SetupTray() {
     A_TrayMenu.Delete()
-    A_TrayMenu.Add("Tastenkombinationen ändern …", (*) => ShowSettings())
+    A_TrayMenu.Add(Tr("menuSettings"), (*) => ShowSettings())
     A_TrayMenu.Add()
-    A_TrayMenu.Add("Beenden", (*) => ExitApp())
-    A_TrayMenu.Default := "Tastenkombinationen ändern …"
+    A_TrayMenu.Add(Tr("menuExit"), (*) => ExitApp())
+    A_TrayMenu.Default := Tr("menuSettings")
 }
 
 ShowSettings() {
-    static g := ""
-    if IsObject(g) {
+    global SETTINGS_GUI
+    if IsObject(SETTINGS_GUI) {
         try {
-            g.Show()
+            SETTINGS_GUI.Show()
             return
         }
     }
-    g := Gui("+AlwaysOnTop", "Rechtschreibung – Tastenkombinationen")
-    g.SetFont("s10", "Segoe UI")
-    g.Add("Text", "w420", "Markierten Text korrigieren (Deutsch Schweiz).`nIn das Feld klicken und die gewünschte Tastenkombination drücken.")
-    g.Add("Text", "y+14 w420", "Korrektur mit Claude (beste Qualität, Claude-Abo):")
-    hc := g.Add("Hotkey", "w200", HK_CLAUDE)
-    cbLt := g.Add("Checkbox", "y+14 w420" (LT_ACTIVE ? " Checked" : ""), "LanguageTool zusätzlich verwenden (gratis, lokal auf diesem PC)")
-    hlLabel := g.Add("Text", "xp+20 y+6 w400", "Korrektur mit LanguageTool (einfachere Korrektur):")
-    hl := g.Add("Hotkey", "w200", HK_LT)
-    g.SetFont("s8 cGray")
-    ltInfo := g.Add("Text", "w400", "Benötigt Java 17 und LanguageTool (ca. 240 MB Download), belegt im Betrieb ca. 0,3–0,7 GB RAM.")
-    g.Add("Text", "xm w420", "Claude: Text wird an Anthropic gesendet. LanguageTool: Text bleibt auf diesem PC.`n"
-        . "Feld leer lassen = Tastenkombination deaktiviert.`n"
-        . "Ändern jederzeit über das Tray-Symbol (H) oder die Startmenü-Verknüpfung «Rechtschreibung – Tastenkombinationen».")
-    g.SetFont("s10 cDefault")
-    btnOk := g.Add("Button", "y+14 w100 Default", "Speichern")
-    btnReset := g.Add("Button", "x+10 w140", "Standardwerte")
-    btnCancel := g.Add("Button", "x+10 w100", "Abbrechen")
+    g := Gui("+AlwaysOnTop -MinimizeBox", APP_TITLE " – " Tr("settings"))
+    SETTINGS_GUI := g
+    g.SetFont("s10 c" DARK_TEXT, "Segoe UI")
+    g.Add("Text", "w440", Tr("intro"))
 
-    UpdateLtControls(*) {
+    ; Sprachen
+    g.Add("Text", "y+14 w210", Tr("uiLang"))
+    g.Add("Text", "x+10 yp w220", Tr("corrLang"))
+    uiIdx := 1, corrIdx := 1, corrNames := []
+    for i, c in UI_LANGS
+        if (c = UI_LANG)
+            uiIdx := i
+    for i, c in CORR_LANGS {
+        corrNames.Push(CorrLangName(c))
+        if (c = CORR_LANG)
+            corrIdx := i
+    }
+    ddUi := g.Add("DropDownList", "xm y+4 w210 Choose" uiIdx, UI_LANG_NAMES)
+    ddCorr := g.Add("DropDownList", "x+10 yp w220 Choose" corrIdx, corrNames)
+
+    ; Claude
+    cbCl := g.Add("Checkbox", "xm y+18 w440 -Theme" (CLAUDE_ACTIVE ? " Checked" : ""), Tr("useClaude"))
+    hcLabel := g.Add("Text", "xp+22 y+6 w400", Tr("claudeKey"))
+    hc := g.Add("Hotkey", "w200", HK_CLAUDE)
+
+    ; LanguageTool
+    cbLt := g.Add("Checkbox", "xm y+14 w440 -Theme" (LT_ACTIVE ? " Checked" : ""), Tr("useLt"))
+    hlLabel := g.Add("Text", "xp+22 y+6 w400", Tr("ltKey"))
+    hl := g.Add("Hotkey", "w200", HK_LT)
+    g.SetFont("s8 c" DARK_DIM)
+    g.Add("Text", "w400", Tr("ltInfo"))
+
+    ; Einblendungen
+    g.SetFont("s10 c" DARK_TEXT)
+    g.Add("Text", "xm y+16 w440", Tr("notif"))
+    cbTray := g.Add("Checkbox", "xp+22 y+6 w420 -Theme" (SHOW_TRAY ? " Checked" : ""), Tr("showTray"))
+    cbTip := g.Add("Checkbox", "y+6 w420 -Theme" (SHOW_TIP ? " Checked" : ""), Tr("showTip"))
+
+    g.SetFont("s8 c" DARK_DIM)
+    g.Add("Text", "xm y+16 w440", Tr("privacy"))
+    g.Add("Text", "xm y+8 w440", APP_NAME)
+    g.SetFont("s10 c" DARK_TEXT)
+    btnOk := g.Add("Button", "xm y+14 w110 Default", Tr("save"))
+    btnReset := g.Add("Button", "x+10 w140", Tr("defaults"))
+    btnCancel := g.Add("Button", "x+10 w110", Tr("cancel"))
+
+    UpdateControls(*) {
+        hc.Enabled := cbCl.Value, hcLabel.Enabled := cbCl.Value
         hl.Enabled := cbLt.Value, hlLabel.Enabled := cbLt.Value
     }
-    UpdateLtControls()
-    cbLt.OnEvent("Click", UpdateLtControls)
+    CloseGui(*) {
+        global SETTINGS_GUI
+        SETTINGS_GUI := ""
+        g.Destroy()
+    }
+    UpdateControls()
+    cbCl.OnEvent("Click", UpdateControls)
+    cbLt.OnEvent("Click", UpdateControls)
     btnReset.OnEvent("Click", (*) => (hc.Value := DEFAULT_HK_CLAUDE, hl.Value := DEFAULT_HK_LT))
-    btnCancel.OnEvent("Click", (*) => g.Hide())
-    g.OnEvent("Close", (*) => g.Hide())
-    g.OnEvent("Escape", (*) => g.Hide())
+    btnCancel.OnEvent("Click", CloseGui)
+    g.OnEvent("Close", CloseGui)
+    g.OnEvent("Escape", CloseGui)
     btnOk.OnEvent("Click", SaveSettings)
+    ApplyDark(g)
     g.Show()
 
     SaveSettings(*) {
-        global HK_CLAUDE, HK_LT, LT_ACTIVE
-        useLt := cbLt.Value = 1
+        global HK_CLAUDE, HK_LT, LT_ACTIVE, CLAUDE_ACTIVE, UI_LANG, CORR_LANG, SHOW_TRAY, SHOW_TIP
+        useCl := cbCl.Value = 1, useLt := cbLt.Value = 1
         c := hc.Value, l := hl.Value
-        if (c = "" && (!useLt || l = "")) {
-            MsgBox("Bitte mindestens eine Tastenkombination festlegen.", "Rechtschreibung", "48 Owner" g.Hwnd)
+        if (!(useCl && c != "") && !(useLt && l != "")) {
+            DarkMsg(Tr("needOne"), "warn", g.Hwnd)
             return
         }
-        if (useLt && c != "" && c = l) {
-            MsgBox("Die beiden Tastenkombinationen müssen verschieden sein.", "Rechtschreibung", "48 Owner" g.Hwnd)
+        if (useCl && useLt && c != "" && c = l) {
+            DarkMsg(Tr("diffKeys"), "warn", g.Hwnd)
             return
         }
-        for k in (useLt ? [c, l] : [c])
+        keys := []
+        if useCl
+            keys.Push(c)
+        if useLt
+            keys.Push(l)
+        for k in keys
             if (k != "" && !RegExMatch(k, "[\^!#]")) {
-                MsgBox("Bitte eine Kombination mit Ctrl oder Alt verwenden (z. B. Ctrl+Alt+Q),`n"
-                    . "sonst wird die Taste beim normalen Schreiben ausgelöst: " HotkeyText(k), "Rechtschreibung", "48 Owner" g.Hwnd)
+                DarkMsg(Tr("needMod", HotkeyText(k)), "warn", g.Hwnd)
                 return
             }
         ; LanguageTool gewaehlt, aber nicht installiert -> nach Rueckfrage installieren
         if (useLt && !LTInstalled()) {
             inst := LTInstallerPath()
             if (inst = "") {
-                MsgBox("LanguageTool ist nicht installiert und das Installationsskript (LanguageTool-Installieren.ps1) wurde nicht gefunden.`n"
-                    . "Besteht eine Internetverbindung? LanguageTool bleibt deaktiviert.", "Rechtschreibung", "48 Owner" g.Hwnd)
+                DarkMsg(Tr("ltNoScript"), "warn", g.Hwnd)
                 useLt := false
-            } else if (MsgBox("LanguageTool ist auf diesem PC noch nicht installiert.`n`n"
-                . "Jetzt installieren?`n- Java 17 (Microsoft OpenJDK, Administrator-Abfrage)`n- LanguageTool von languagetool.org (ca. 240 MB)`n`n"
-                . "Die Installation läuft in einem eigenen Fenster.", "Rechtschreibung", "0x24 Owner" g.Hwnd) = "Yes") {
+            } else if (DarkMsg(Tr("ltAsk"), "yesno", g.Hwnd) = "Yes") {
                 Run('powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' inst '"')
             } else {
                 useLt := false
             }
+            if (!useLt && !(useCl && c != "")) {
+                DarkMsg(Tr("needOne"), "warn", g.Hwnd)
+                cbLt.Value := 0, UpdateControls()
+                return
+            }
         }
+        newUi := UI_LANGS[ddUi.Value], newCorr := CORR_LANGS[ddCorr.Value]
         DirCreate(EnvGet("LOCALAPPDATA") "\Programs\Rechtschreibung")
         IniWrite(c, SETTINGS_FILE, "Tasten", "Claude")
         IniWrite(l, SETTINGS_FILE, "Tasten", "LanguageTool")
+        IniWrite(useCl ? "1" : "0", SETTINGS_FILE, "Claude", "Aktiv")
         IniWrite(useLt ? "1" : "0", SETTINGS_FILE, "LanguageTool", "Aktiv")
-        HK_CLAUDE := c, HK_LT := l, LT_ACTIVE := useLt
-        cbLt.Value := useLt
+        IniWrite(newUi, SETTINGS_FILE, "Sprache", "Oberflaeche")
+        IniWrite(newCorr, SETTINGS_FILE, "Sprache", "Korrektur")
+        IniWrite(cbTray.Value ? "1" : "0", SETTINGS_FILE, "Anzeige", "Benachrichtigung")
+        IniWrite(cbTip.Value ? "1" : "0", SETTINGS_FILE, "Anzeige", "Hinweis")
+        HK_CLAUDE := c, HK_LT := l, CLAUDE_ACTIVE := useCl, LT_ACTIVE := useLt
+        UI_LANG := newUi, CORR_LANG := newCorr
+        SHOW_TRAY := cbTray.Value = 1, SHOW_TIP := cbTip.Value = 1
+        SetupTray()                           ; Menue in der gewaehlten Sprache
         RegisterHotkeys()
         if (useLt && l != "")
             SetTimer(() => EnsureLTServer(false), -500)
         else
             StopLTServer()                    ; LanguageTool abgewaehlt -> RAM sofort freigeben
-        g.Hide()
-        TrayTip("Claude: " HotkeyText(c) "`nLanguageTool: " (useLt ? HotkeyText(l) : "nicht verwendet"), "Tastenkombinationen gespeichert")
+        CloseGui()
+        Notify("Claude: " (useCl ? HotkeyText(c) : Tr("notUsed")) "`nLanguageTool: " (useLt ? HotkeyText(l) : Tr("notUsed"))
+            . "`n" Tr("language") ": " CorrLangName(newCorr), Tr("saved"))
     }
+}
+
+; ====================================================================
+; Einblendungen und Darkmode
+; ====================================================================
+; Meldung unten rechts (Windows-Benachrichtigung), abschaltbar
+Notify(msg, title := "") {
+    if SHOW_TRAY
+        TrayTip(msg, title = "" ? APP_TITLE : title)
+}
+
+; Hinweis neben dem Text (ToolTip), abschaltbar. Tip() ohne Text blendet immer aus.
+Tip(msg := "") {
+    if (msg = "") {
+        ToolTip()
+        return
+    }
+    if !SHOW_TIP
+        return
+    hwnd := ToolTip(msg)
+    if hwnd
+        try DllCall("uxtheme\SetWindowTheme", "Ptr", hwnd, "Str", "DarkMode_Explorer", "Ptr", 0)
+}
+
+; Dunkles Kontextmenue (Tray) fuer die ganze Anwendung (Windows 10 1903+ / 11)
+EnableDarkMenus() {
+    try {
+        h := DllCall("LoadLibrary", "Str", "uxtheme", "Ptr")
+        DllCall(DllCall("GetProcAddress", "Ptr", h, "Ptr", 135, "Ptr"), "Int", 2)   ; SetPreferredAppMode(ForceDark)
+        DllCall(DllCall("GetProcAddress", "Ptr", h, "Ptr", 136, "Ptr"))             ; FlushMenuThemes
+    }
+}
+
+; Fenster dunkel darstellen: Hintergrund, Titelleiste, Schaltflaechen, Auswahllisten
+ApplyDark(g) {
+    g.BackColor := DARK_BG
+    try DllCall("dwmapi\DwmSetWindowAttribute", "Ptr", g.Hwnd, "Int", 20, "Int*", 1, "Int", 4)
+    for hwnd, ctl in g {
+        theme := (ctl.Type = "Button") ? "DarkMode_Explorer" : (ctl.Type = "DDL") ? "DarkMode_CFD" : ""
+        if (theme != "")
+            try DllCall("uxtheme\SetWindowTheme", "Ptr", hwnd, "Str", theme, "Ptr", 0)
+    }
+}
+
+; Dunkle Meldung statt MsgBox. kind: "info", "warn", "error", "yesno". Rueckgabe "OK", "Yes" oder "No".
+DarkMsg(text, kind := "info", owner := 0) {
+    result := (kind = "yesno") ? "No" : "OK"
+    d := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox" (owner ? " +Owner" owner : ""), APP_TITLE)
+    d.SetFont("s10 c" DARK_TEXT, "Segoe UI")
+    mark := (kind = "error") ? "✖  " : (kind = "warn") ? "⚠  " : ""
+    d.Add("Text", "w440", mark text)
+    if (kind = "yesno") {
+        b1 := d.Add("Button", "xm y+16 w100 Default", Tr("yes"))
+        b2 := d.Add("Button", "x+10 w100", Tr("no"))
+        b1.OnEvent("Click", (*) => (result := "Yes", d.Destroy()))
+        b2.OnEvent("Click", (*) => (result := "No", d.Destroy()))
+    } else {
+        b1 := d.Add("Button", "xm y+16 w100 Default", "OK")
+        b1.OnEvent("Click", (*) => d.Destroy())
+    }
+    d.OnEvent("Close", (*) => d.Destroy())
+    d.OnEvent("Escape", (*) => d.Destroy())
+    ApplyDark(d)
+    hwnd := d.Hwnd
+    if owner
+        try WinSetEnabled(0, "ahk_id " owner)
+    d.Show("AutoSize Center")
+    WinWaitClose("ahk_id " hwnd)
+    if owner {
+        try WinSetEnabled(1, "ahk_id " owner)
+        try WinActivate("ahk_id " owner)
+    }
+    return result
 }
 
 ; ====================================================================
 ; Korrektur
 ; ====================================================================
+; Prompt fuer Claude in der gewaehlten Korrektursprache (nur ASCII, keine doppelten Anfuehrungszeichen: Kommandozeile)
+BuildPrompt() {
+    info := CORR_INFO[CORR_LANG]
+    return "Correct spelling, grammar and punctuation of the text. Language: " info[2] " (" CORR_LANG "). " info[4] " "
+        . "Keep content, style, wording and the language of the text. "
+        . "Do not add hyphens, dashes or long dashes that are not in the original (e.g. 4G Router stays 4G Router), "
+        . "and do not replace existing dashes with other dash characters. "
+        . "Output only the corrected text, no comments, no explanation of the corrections, no quotation marks."
+}
+
+COUNT_HINT() {
+    return " Answer format: first line <<<TEXT>>>, then only the corrected text, then a separate line <<<ENDE>>>, "
+        . "then a separate line <<<FEHLER:n>>> where n is the number of corrected errors. Nothing else, no explanations."
+}
+
 RunCorrection(engine) {
     global BUSY
     if BUSY
@@ -291,14 +533,14 @@ RunCorrection(engine) {
             try {
                 done := CorrectInWord(engine)
             } catch as e {
-                MsgBox("Word-Korrektur fehlgeschlagen: " e.Message "`nEs wird der normale Modus verwendet.", "Rechtschreibung", 0x40030)
+                DarkMsg(Tr("wordFail", e.Message), "warn")
             }
         }
         if !done
             CorrectViaClipboard(engine)
     } catch as e {
-        ToolTip()
-        MsgBox("Fehler bei der Korrektur: " e.Message "`nEs wurde nichts geändert.", "Rechtschreibung", 0x40010)
+        Tip()
+        DarkMsg(Tr("corrErr", e.Message), "error")
     }
     BUSY := false
 }
@@ -343,10 +585,10 @@ CorrectInWord(engine) {
     if (texts.Length = 0)
         return true
 
-    ToolTip(EngineName(engine) ": korrigiere " texts.Length " Absatz/Absaetze ...")
+    Tip(Tr("correctingP", EngineName(engine), texts.Length))
     if (engine = "lt") {
         results := LT_CorrectParagraphs(texts, &count)
-        ToolTip()
+        Tip()
         if !IsObject(results)
             return true
     } else {
@@ -354,10 +596,10 @@ CorrectInWord(engine) {
         input := ""
         for i, t in texts
             input .= "<<<" i ">>>`n" t "`n"
-        wPrompt := PROMPT . " Der Text besteht aus Abschnitten, die mit <<<n>>> beginnen. Korrigiere jeden Abschnitt einzeln, "
-            . "behalte alle Marker <<<n>>> unveraendert in derselben Reihenfolge bei und fuege keine Abschnitte zusammen." . COUNT_HINT
+        wPrompt := BuildPrompt() . " The text consists of sections starting with <<<n>>>. Correct each section separately, "
+            . "keep all markers <<<n>>> unchanged in the same order and do not merge sections." . COUNT_HINT()
         out := CallClaude(input, wPrompt)
-        ToolTip()
+        Tip()
         if (out = "")
             return true
         count := ExtractCount(&out)
@@ -370,7 +612,7 @@ CorrectInWord(engine) {
             pos := m.Pos + m.Len
         }
         if (results.Count != texts.Length) {
-            MsgBox("Antwort von Claude passte nicht zur Absatzanzahl - nichts geaendert.", "Rechtschreibung", 0x40030)
+            DarkMsg(Tr("paraMismatch"), "warn")
             return true
         }
     }
@@ -407,15 +649,15 @@ CorrectViaClipboard(engine) {
     Send("^c")
     if !ClipWait(1) {
         A_Clipboard := saved
-        ToolTip("Kein Text markiert")
-        SetTimer(() => ToolTip(), -1500)
+        Tip(Tr("noSel"))
+        SetTimer(() => Tip(), -1500)
         return
     }
     text := A_Clipboard
     html := GetClipboardHtmlFragment()
     hwnd := WinExist("A")                ; Fenster merken, um vor dem Einfuegen zu pruefen
 
-    ToolTip(EngineName(engine) ": korrigiere ...")
+    Tip(Tr("correcting", EngineName(engine)))
     count := -1
     try {
         if (engine = "lt") {
@@ -423,10 +665,10 @@ CorrectViaClipboard(engine) {
         } else {
             if (html != "") {
                 ; Formatierter Text (Browser, Web-Editoren): HTML korrigieren, Tags unveraendert lassen
-                result := CallClaude(html, PROMPT . " Der Text ist ein HTML-Fragment. Korrigiere nur den sichtbaren Text. "
-                    . "Alle HTML-Tags, Attribute, Leerzeilen, <br> und &nbsp; muessen exakt unveraendert bleiben. Gib nur das korrigierte HTML aus." . COUNT_HINT)
+                result := CallClaude(html, BuildPrompt() . " The text is an HTML fragment. Correct only the visible text. "
+                    . "All HTML tags, attributes, blank lines, <br> and &nbsp; must stay exactly unchanged. Output only the corrected HTML." . COUNT_HINT())
             } else {
-                result := CallClaude(text, PROMPT . " Behalte alle Zeilenumbrueche und Leerzeilen exakt bei." . COUNT_HINT)
+                result := CallClaude(text, BuildPrompt() . " Keep all line breaks and blank lines exactly." . COUNT_HINT())
             }
             if (result != "") {
                 count := ExtractCount(&result)
@@ -434,12 +676,12 @@ CorrectViaClipboard(engine) {
             }
         }
     } catch as e {
-        ToolTip()
+        Tip()
         A_Clipboard := saved
-        MsgBox(EngineName(engine) " nicht erreichbar oder Fehler:`n" e.Message "`n`nEs wurde nichts geändert.", "Rechtschreibung", 0x40030)
+        DarkMsg(Tr("engineErr", EngineName(engine), e.Message), "warn")
         return
     }
-    ToolTip()
+    Tip()
     if (result = "") {
         A_Clipboard := saved
         return
@@ -485,14 +727,12 @@ CorrectViaClipboard(engine) {
     }
     if !ok {
         A_Clipboard := saved
-        MsgBox("Die Zwischenablage konnte nicht zuverlaessig gesetzt werden.`nEs wurde nichts eingefuegt oder geaendert. Bitte nochmals versuchen.", "Rechtschreibung", 0x40030)
+        DarkMsg(Tr("clipFail"), "warn")
         return
     }
     if !unchanged {
         ; Nichts einfuegen - korrigierter Text bleibt in der Zwischenablage
-        MsgBox("Die Markierung hat sich waehrend der Korrektur geaendert (anderes Fenster oder andere Stelle angeklickt).`n`n"
-            . "Es wurde nichts eingefuegt oder geaendert.`n"
-            . "Der korrigierte Text liegt in der Zwischenablage: Text wieder markieren und Ctrl+V druecken.", "Rechtschreibung", 0x40030)
+        DarkMsg(Tr("selChanged"), "warn")
         return
     }
     Send("^v")
@@ -536,10 +776,10 @@ ExtractCount(&out) {
 }
 
 ShowCount(count) {
-    msg := (count < 0) ? "Korrektur fertig" : (count = 0) ? "Keine Fehler gefunden" : (count = 1) ? "1 Fehler korrigiert" : count " Fehler korrigiert"
-    TrayTip(msg, "Rechtschreibung")
-    ToolTip(msg)
-    SetTimer(() => ToolTip(), -3000)
+    msg := (count < 0) ? Tr("cntDone") : (count = 0) ? Tr("cntNone") : (count = 1) ? Tr("cntOne") : Tr("cntMany", count)
+    Notify(msg)
+    Tip(msg)
+    SetTimer(() => Tip(), -3000)
 }
 
 ; ---------- HTML-Zwischenablage ----------
@@ -604,7 +844,7 @@ SetClipboardHtml(fragment, plain) {
 CallClaude(text, prompt) {
     claudeExe := FindClaude()
     if (claudeExe = "") {
-        MsgBox("claude.exe nicht gefunden. Bitte Claude Code CLI installieren.", "Rechtschreibung", 0x40030)
+        DarkMsg(Tr("claudeMissing"), "warn")
         return ""
     }
     tmp := A_Temp "\rs_claude"
@@ -621,7 +861,7 @@ CallClaude(text, prompt) {
     try result := FileRead(outFile, "UTF-8")
     result := RTrim(result, "`r`n")
     if (exitCode != 0 || Trim(result) = "") {
-        MsgBox("Korrektur fehlgeschlagen (Exit " exitCode ").`n" result, "Rechtschreibung", 0x40010)
+        DarkMsg(Tr("claudeFail", exitCode, result), "error")
         return ""
     }
     return result
@@ -644,7 +884,7 @@ FindClaude() {
 ; ====================================================================
 ; Fragt LanguageTool ab und liefert gefilterte Korrekturen [{off, len, rep}] (off 0-basiert).
 ; Filter (Wunsch des Benutzers bzw. Schutz vor Fehlkorrekturen):
-;  - nur der erste Vorschlag; Eszett -> ss (de-CH)
+;  - nur der erste Vorschlag; Eszett -> ss (nur bei de-CH)
 ;  - keine Aenderungen an Strichen/Pfeilen (- – — →), keine Typografie-/Stil-Regeln
 ;  - keine "Tippfehler"-Korrektur bei Abkuerzungen/Codes (Ziffern oder mehrere Grossbuchstaben, z. B. LAT8, AHO)
 LT_Check(text) {
@@ -654,9 +894,9 @@ LT_Check(text) {
     req.Open("POST", LT_URL, false)
     req.SetRequestHeader("Content-Type", "application/x-www-form-urlencoded")
     req.SetRequestHeader("Accept", "application/json")
-    req.Send("language=de-CH&text=" UriEncode(text))
+    req.Send("language=" CORR_INFO[CORR_LANG][3] "&text=" UriEncode(text))
     if (req.Status != 200)
-        throw Error("LanguageTool antwortet mit Status " req.Status ": " SubStr(req.ResponseText, 1, 200))
+        throw Error(Tr("ltStatus", req.Status, SubStr(req.ResponseText, 1, 200)))
     data := JsonParse(req.ResponseText)
     out := []
     for m in data["matches"] {
@@ -665,7 +905,9 @@ LT_Check(text) {
             continue
         off := m["offset"], len := m["length"]
         orig := SubStr(text, off + 1, len)
-        rep := StrReplace(reps[1]["value"], "ß", "ss")
+        rep := reps[1]["value"]
+        if (CORR_LANG = "de-CH")
+            rep := StrReplace(rep, "ß", "ss")
         rule := m["rule"]
         cat := rule["category"]["id"]
         if (cat = "TYPOGRAPHY" || cat = "STYLE" || cat = "REDUNDANCY" || cat = "COLLOQUIALISMS")
@@ -704,7 +946,7 @@ EnsureLTServer(wait) {
     java := FindJava()
     if (jar = "" || java = "") {
         if wait
-            throw Error("LanguageTool ist auf diesem PC nicht installiert (Java oder LanguageTool fehlt).`nIm Einstellungsfenster den Haken «LanguageTool zusätzlich verwenden» setzen, dann wird es installiert.")
+            throw Error(Tr("ltMissing"))
         return false
     }
     if (A_TickCount - started > 90000) {     ; nicht mehrfach starten
@@ -715,16 +957,16 @@ EnsureLTServer(wait) {
     }
     if !wait
         return false
-    ToolTip("LanguageTool wird gestartet ...")
+    Tip(Tr("ltStarting"))
     loop 60 {
         Sleep(1000)
         if LTServerUp() {
-            ToolTip()
+            Tip()
             return true
         }
     }
-    ToolTip()
-    throw Error("Der lokale LanguageTool-Server startet nicht (Port " LT_PORT ").")
+    Tip()
+    throw Error(Tr("ltNoStart", LT_PORT))
 }
 
 ; Beendet nur Java-Prozesse, deren Befehlszeile languagetool-server.jar enthaelt (keine anderen Java-Programme)
@@ -753,7 +995,7 @@ LTWarmUp() {
         req.SetTimeouts(5000, 5000, 10000, 60000)
         req.Open("POST", LT_URL, true)    ; true = asynchron
         req.SetRequestHeader("Content-Type", "application/x-www-form-urlencoded")
-        req.Send("language=de-CH&text=" UriEncode("Das ist ein kurzer Test zum Aufwaermen."))
+        req.Send("language=" CORR_INFO[CORR_LANG][3] "&text=" UriEncode("Test."))
     }
 }
 
@@ -825,7 +1067,7 @@ LT_CorrectParagraphs(texts, &count) {
     }
     try matches := LT_Check(joined)
     catch as e {
-        MsgBox("LanguageTool nicht erreichbar oder Fehler:`n" e.Message "`n`nEs wurde nichts geändert.", "Rechtschreibung", 0x40030)
+        DarkMsg(Tr("engineErr", "LanguageTool", e.Message), "warn")
         return ""
     }
     results := Map()
