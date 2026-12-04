@@ -19,6 +19,9 @@ def wrap(frag: str) -> str:
 
 def to_inline(result: str) -> str:
     """Alle Absaetze in Zeilenumbrueche umwandeln -> reiner Inline-Inhalt, der Editor baut keine Bloecke um."""
+    # <br> am Ende eines Blocks ist ueberzaehlig, sobald das Blockende selbst zum <br> wird.
+    # Sonst wird aus einer Leerzeile <div><br></div> (Outlook, Gmail) eine doppelte.
+    result = re.sub(r"(?is)<br\s*/?>\s*(</(p|div)>)", r"\1", result)
     result = re.sub(r"(?is)</(p|div)>\s*<(p|div)\b[^>]*>", "<br />", result)
     result = re.sub(r"(?is)^\s*<(p|div)\b[^>]*>", "", result)
     return re.sub(r"(?is)</(p|div)>\s*$", "", result)

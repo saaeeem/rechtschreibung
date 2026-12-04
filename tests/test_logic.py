@@ -31,6 +31,10 @@ class HtmlClip(unittest.TestCase):
         self.assertEqual(res, "Eins<br />Zwei &amp; drei")
         self.assertEqual(htmlclip.to_plain(res), "Eins\r\nZwei & drei")
 
+    def test_inline_empty_line_stays_single(self):
+        res = htmlclip.to_inline("<div>Hallo,</div><div><br></div><div>Ich bin da.</div>")
+        self.assertEqual(res, "Hallo,<br /><br />Ich bin da.")
+
 
 class LanguageToolFilter(unittest.TestCase):
     def run_check(self, text, matches, lang="de-CH"):
