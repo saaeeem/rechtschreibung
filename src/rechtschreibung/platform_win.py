@@ -15,6 +15,8 @@ from pathlib import Path
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QWidget
 
+from .textdiff import word_edits
+
 user32 = ctypes.WinDLL("user32", use_last_error=True)
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
@@ -213,7 +215,12 @@ def office_apply(job: OfficeJob, results: list[str]) -> int:
             if (r.Text or "") != old:          # Benutzer hat waehrend der Korrektur hier geschrieben
                 skipped += 1
                 continue
-            r.Text = new
+            # Nur die geaenderten Woerter ersetzen, damit Formatierung innerhalb des Absatzes
+            # (fett, kursiv, Links) erhalten bleibt. Von hinten nach vorne, damit Positionen stimmen.
+            for a, b, rep in word_edits(old, new):
+                part = r.Duplicate
+                part.SetRange(r.Start + a, r.Start + b)
+                part.Text = rep
     finally:
         try:
             job.app.UndoRecord.EndCustomRecord()

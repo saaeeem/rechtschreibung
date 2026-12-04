@@ -94,6 +94,28 @@ class ClaudeParsing(unittest.TestCase):
                 correct.paragraphs("claude", ["eins", "zwei"], "de-CH")
 
 
+class WordEdits(unittest.TestCase):
+    def apply(self, old, new):
+        s = old
+        for a, b, rep in correct.word_edits(old, new):   # von hinten nach vorne
+            s = s[:a] + rep + s[b:]
+        return s
+
+    def test_only_changed_words(self):
+        old = "Jej\v\vYesterday i went to the store becuase we needed"
+        new = "Jej\v\vYesterday I went to the store because we needed"
+        edits = correct.word_edits(old, new)
+        self.assertEqual(edits, [(35, 42, "because"), (15, 16, "I")])
+        self.assertEqual(self.apply(old, new), new)
+
+    def test_roundtrip(self):
+        for old, new in (("ich bin dummm.", "Ich bin dumm."), ("a , b", "a, b"), ("x", "y z"), ("", "neu")):
+            self.assertEqual(self.apply(old, new), new)
+
+    def test_emoji_positions_utf16(self):
+        self.assertEqual(correct.word_edits("😀 Fehlr", "😀 Fehler"), [(3, 8, "Fehler")])
+
+
 class Misc(unittest.TestCase):
     def test_versions(self):
         self.assertGreater(updater.version_tuple("v2.1"), updater.version_tuple("v2.0"))

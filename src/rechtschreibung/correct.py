@@ -4,6 +4,7 @@ mit Claude oder LanguageTool. Laeuft im Hintergrund-Thread. Rueckgabe immer (Erg
 import re
 
 from . import languagetool as lt
+from .textdiff import word_edits  # noqa: F401  (fuer Tests/Aufrufer)
 from .claude import ClaudeError, build_prompt, call_claude, extract_result
 
 _SECTION = re.compile(r"(?s)<<<(\d+)>>>\r?\n?(.*?)(?=\r?\n?<<<\d+>>>|$)")
