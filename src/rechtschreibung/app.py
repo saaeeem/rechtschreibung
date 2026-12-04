@@ -25,7 +25,7 @@ from .claude import ClaudeError  # noqa: E402
 from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
 from .paths import is_installed_copy, own_exe  # noqa: E402
-from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, message  # noqa: E402
+from .ui import SettingsDialog, TipWindow, app_icon, apply_dark  # noqa: E402
 
 UPDATE_DELAY_MS = 20_000   # nach dem Start, damit das Netzwerk bereit ist
 
@@ -120,7 +120,7 @@ class App(QObject):
                 if not ok:
                     self._failed.append((name, seq))
         if self._failed:
-            message(tr("hkFail", "\n".join(f"{n}: {q}" for n, q in self._failed)), "warn", wait=False)
+            self.warn(tr("hkFail", "\n".join(f"{n}: {q}" for n, q in self._failed)))
             self._retry.start()   # z. B. laeuft noch die alte Version -> automatisch erneut versuchen
         else:
             self._retry.stop()
@@ -200,6 +200,14 @@ class App(QObject):
         if self.settings.show_tray:
             self.tray.showMessage(title, msg, app_icon(), 4000)
 
+    def warn(self, msg: str):
+        """Fehler/Warnung unten rechts (Windows-Benachrichtigung), mit «Meldungen unten rechts» abschaltbar.
+        Wird immer ins Protokoll geschrieben."""
+        log("Meldung: " + msg.replace("\n", " | ")[:300])
+        self.tip.hide()
+        if self.settings.show_tray:
+            self.tray.showMessage(APP_TITLE, msg, QSystemTrayIcon.Warning, 10000)
+
     def show_tip(self, msg: str, ms: int = 0):
         if self.settings.show_tip:
             self.tip.show_text(msg, ms)
@@ -269,7 +277,7 @@ class App(QObject):
             log(f"Fehler beim Start der Korrektur: {e!r}")
             self.tip.hide()
             self.busy = False
-            message(tr("corrErr", e), "error")
+            self.warn(tr("corrErr", e))
 
     def _start_office(self, engine: str, kind: str) -> bool:
         """Word/Outlook direkt im Dokument. False -> normaler Modus ueber die Zwischenablage."""
@@ -277,7 +285,7 @@ class App(QObject):
             job = plat.office_collect(kind)
         except Exception as e:
             log(f"{kind}: COM-Fehler {e!r}")
-            message(tr("wordFail", e), "warn")
+            self.warn(tr("wordFail", e))
             return False
         if job is None:
             return False
@@ -334,18 +342,18 @@ class App(QObject):
                 self._finish_clip(job, r)
         except Exception as e:
             log(f"Fehler beim Einsetzen: {e!r}")
-            message(tr("corrErr", e), "error")
+            self.warn(tr("corrErr", e))
         finally:
             self.job = {}
             self.busy = False
 
     def _finish_office(self, job: dict, r: dict):
         if r["error"]:
-            message(tr("engineErr", engine_name(job["engine"]), r["error"]), "warn")
+            self.warn(tr("engineErr", engine_name(job["engine"]), r["error"]))
             return
         skipped = plat.office_apply(job["office"], r["result"])
         if skipped:
-            message(tr("paraSkipped", skipped), "warn", wait=False)
+            self.warn(tr("paraSkipped", skipped))
         self.show_count(r["count"])
 
     def _finish_clip(self, job: dict, r: dict):
@@ -354,7 +362,7 @@ class App(QObject):
         result, count = r["result"], r["count"]
         if r["error"]:
             cb.setMimeData(saved)
-            message(tr("engineErr", engine_name(job["engine"]), r["error"]), "warn")
+            self.warn(tr("engineErr", engine_name(job["engine"]), r["error"]))
             return
         if not result or not result.strip():
             cb.setMimeData(saved)
@@ -374,10 +382,10 @@ class App(QObject):
             frag, plain = "", result + ("\r\n" if text.endswith("\n") else "")
         if not self._set_clip(plain, frag):
             cb.setMimeData(saved)
-            message(tr("clipFail"), "warn")
+            self.warn(tr("clipFail"))
             return
         if not unchanged:
-            message(tr("selChanged"), "warn")   # korrigierter Text bleibt in der Zwischenablage
+            self.warn(tr("selChanged"))   # korrigierter Text bleibt in der Zwischenablage
             return
         plat.send_ctrl("V")
         QTimer.singleShot(400, lambda: cb.setMimeData(saved))

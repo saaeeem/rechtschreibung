@@ -28,10 +28,12 @@ def paragraphs(engine: str, texts: list[str], corr_lang: str, on_wait=None) -> t
     """Word/Outlook: alle Absaetze in einem Aufruf. Claude bekommt sie mit Markern <<<n>>> getrennt."""
     if engine == "lt":
         return lt.correct_paragraphs(texts, corr_lang, on_wait)
-    inp = "".join(f"<<<{i}>>>\n{t}\n" for i, t in enumerate(texts, 1))
+    # Zeilenumbruch innerhalb eines Absatzes (Shift+Enter) liefert Word als \v -> als \n senden,
+    # sonst geht er bei Claude verloren. Zurueck in \v wandelt office_apply.
+    inp = "".join(f"<<<{i}>>>\n{t.replace(chr(11), chr(10))}\n" for i, t in enumerate(texts, 1))
     prompt = build_prompt(corr_lang, " The text consists of sections starting with <<<n>>>. Correct each section "
                                      "separately, keep all markers <<<n>>> unchanged in the same order and do not "
-                                     "merge sections.")
+                                     "merge sections. Keep all line breaks inside a section exactly.")
     out, count = extract_result(call_claude(inp, prompt))
     found = {int(m.group(1)): m.group(2).rstrip("\r\n") for m in _SECTION.finditer(out)}
     if sorted(found) != list(range(1, len(texts) + 1)):
