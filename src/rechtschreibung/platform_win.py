@@ -25,7 +25,7 @@ WM_HOTKEY = 0x0312
 MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4000
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
 KEYEVENTF_KEYUP = 0x2
-UPDATE_ASSET = "Rechtschreibung.exe"   # Datei im GitHub-Release fuer diese Plattform
+PLATFORM = "windows"   # Schluessel in update.json (Release-Manifest)
 
 _NAMED_KEYS = {"SPACE": 0x20, "INS": 0x2D, "INSERT": 0x2D, "DEL": 0x2E, "DELETE": 0x2E, "HOME": 0x24, "END": 0x23,
                "PGUP": 0x21, "PGDOWN": 0x22, "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,

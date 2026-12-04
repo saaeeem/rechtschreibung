@@ -172,15 +172,15 @@ class App(QObject):
     def _check_update(self):
         def run():
             try:
-                found = updater.latest(plat.UPDATE_ASSET)
+                found = updater.latest(plat.PLATFORM)
                 if not found:
                     return
-                tag, url = found
+                tag, url, sha = found
                 log(f"Update gefunden: {tag}")
-                if updater.download_and_swap(url, own_exe()):
+                if updater.download_and_swap(url, sha, own_exe()):
                     self.worker.update.emit(tag)
                 else:
-                    log("Update verworfen (Datei ungueltig)")
+                    log("Update verworfen (Pruefsumme falsch)")
             except Exception as e:   # offline / GitHub nicht erreichbar -> still nichts tun
                 log(f"Update-Pruefung: {e.__class__.__name__}")
         threading.Thread(target=run, daemon=True).start()

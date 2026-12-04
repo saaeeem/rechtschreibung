@@ -122,6 +122,17 @@ class Misc(unittest.TestCase):
         self.assertGreater(updater.version_tuple("v2.10"), updater.version_tuple("v2.9"))
         self.assertEqual(updater.version_tuple("saaeeem-rechtschreibung_v2.0-2026"), (2, 0))
 
+    def test_manifest(self):
+        sha = "a" * 64
+        newer = {"version": "v9.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": sha}}}
+        self.assertEqual(updater.parse_manifest(newer, "windows"),
+                         ("v9.1", "https://github.com/saaeeem/rechtschreibung/releases/download/v9.1/Rechtschreibung.exe", sha))
+        self.assertIsNone(updater.parse_manifest(newer, "linux"))                       # andere Plattform
+        self.assertIsNone(updater.parse_manifest({**newer, "version": "v2.0"}, "windows"))  # nicht neuer
+        bad = {"version": "v9.1", "assets": {"windows": {"file": "../x.exe", "sha256": sha}}}
+        self.assertIsNone(updater.parse_manifest(bad, "windows"))
+        self.assertIsNone(updater.parse_manifest({"version": "v9.1", "assets": {"windows": {"file": "a.exe"}}}, "windows"))
+
     def test_ahk_hotkeys(self):
         self.assertEqual(ahk_to_qt("^!q"), "Ctrl+Alt+Q")
         self.assertEqual(ahk_to_qt("+#F9"), "Shift+Meta+F9")

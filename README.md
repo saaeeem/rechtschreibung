@@ -95,7 +95,7 @@ Build: `.\build.ps1` → `dist\Rechtschreibung.exe` (eine Datei, ca. 50 MB).
 | Repository | `build.ps1`, `.github/workflows/build.yml` | Build der .exe (lokal und GitHub Actions) |
 | Repository | `Einrichten.ps1` | Neuinstallation (lädt vom neusten Release) |
 | Repository | `LanguageTool-Installieren.ps1` | installiert Java 17 und LanguageTool, wird in die .exe eingebaut |
-| Repository | `Rechtschreibung.ahk` | **Brücke von v1 zu v2**, siehe unten |
+| `legacy/` | `Rechtschreibung.ahk` | **Brücke von v1 zu v2**, siehe unten. Ordner löschen, sobald keine v1-Geräte mehr laufen |
 | `%LOCALAPPDATA%\Programs\Rechtschreibung\` | `Rechtschreibung.exe` | installierte Anwendung. `settings.ini` dort stammt von v1 und wird beim ersten Start übernommen |
 | `%APPDATA%\saaeeem-rechtschreibung\` | `settings.json`, `log.txt` | Einstellungen **pro PC** und Protokoll (ohne Textinhalte). **Nie ins Repository** |
 | `%LOCALAPPDATA%\Programs\LanguageTool\` | `languagetool-server.jar`, `java.txt` | lokaler LanguageTool-Server, `java.txt` = Pfad zu Java 17+ |
@@ -121,16 +121,17 @@ Alles Windows-Spezifische steht in `platform_win.py`. Linux (v2.1) und macOS (v2
 6. **Meldungen:** Ergebnis und Fehler erscheinen unten rechts (`App.notify` / `App.warn`, abschaltbar mit «Meldungen unten rechts»), Status neben dem Text (`show_tip`). Fehler stehen immer im Protokoll.
 
 ## Update, Build und Veröffentlichung
-- **Update:** Nur die installierte .exe in `%LOCALAPPDATA%\Programs\Rechtschreibung` prüft 20 s nach dem Start `releases/latest`. Ist der Tag neuer als `APP_VERSION`, wird `Rechtschreibung.exe` geladen, geprüft (beginnt mit `MZ`, mind. 5 MB), die laufende .exe in `Rechtschreibung.old.exe` umbenannt, die neue an ihren Platz gesetzt und neu gestartet. Offline oder bei Fehlern passiert still nichts.
-- **Build:** GitHub Actions baut bei jedem Push auf `v2` und führt die Tests aus (Artefakt beim Lauf). Bei einem Tag `v*` entsteht ein **Release-Entwurf** mit `Rechtschreibung.exe`, `Rechtschreibung.ahk`, `Einrichten.ps1`, `LanguageTool-Installieren.ps1`. Der Tag muss zu `APP_VERSION` passen.
+- **Manifest `update.json`:** Die **einzige** Datei, von der installierte Versionen abhängen (`releases/latest/download/update.json`). Inhalt: `{"version": "v2.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": "…"}}}`. Dateinamen, Paketierung oder neue Plattformen (`linux`, `macos`) können sich ändern, ohne dass installierte Geräte keine Updates mehr finden. Nur Aufbau und Name von `update.json` nie ändern.
+- **Update:** Nur die installierte .exe in `%LOCALAPPDATA%\Programs\Rechtschreibung` liest 20 s nach dem Start `update.json`. Ist die Version neuer als `APP_VERSION`, wird die genannte Datei geladen, die **SHA-256-Prüfsumme** kontrolliert, die laufende .exe in `Rechtschreibung.old.exe` umbenannt, die neue an ihren Platz gesetzt und neu gestartet. Offline oder bei Fehlern passiert still nichts.
+- **Build:** GitHub Actions baut bei jedem Push auf `v2` und führt die Tests aus (Artefakt beim Lauf). Bei einem Tag `v*` entsteht ein **Release-Entwurf**. **Alle Release-Dateien erzeugt der Build** (`update.json` samt Prüfsumme, `Rechtschreibung.exe`, `Einrichten.ps1`, `LanguageTool-Installieren.ps1` und, solange `legacy/` existiert, die Brücke). Von Hand wird nichts angehängt. Der Tag muss zu `APP_VERSION` passen.
 - **Versionsschema:** Name `saaeeem-rechtschreibung_v<Haupt>.<Neben>-<Jahr>`, Tag `v<Haupt>.<Neben>`. `APP_VERSION` (und bei Jahreswechsel `APP_YEAR`) in `src/rechtschreibung/__init__.py` **vor jedem Release erhöhen**.
 - **Veröffentlichen:** `APP_VERSION` erhöhen, pushen, Tag setzen, den Entwurf auf GitHub prüfen und **Publish release**. Ein Push allein verteilt nichts.
 - **Rückgängig machen:** ein neues Release mit höherer Nummer und dem alten Stand veröffentlichen.
 
 ## Brücke von v1 zu v2 (`Rechtschreibung.ahk`)
-Installierte v1-Geräte laden beim Start die neuste `Rechtschreibung.ahk` aus den Releases. Ab v2.0 ist das die Brücke: Sie lädt `Rechtschreibung.exe` vom neusten Release in denselben Ordner, stellt Autostart und Startmenü um, startet v2 und löscht sich selbst. Ohne Internet versucht sie es alle 5 Minuten. v2 übernimmt beim ersten Start die Einstellungen aus `settings.ini`.
-- **Darum muss jedes Release `Rechtschreibung.ahk` (Brücke) und `Rechtschreibung.exe` enthalten**, solange noch v1-Geräte im Umlauf sein können.
-- Prüfen: `AutoHotkey64.exe /ErrorStdOut /validate Rechtschreibung.ahk` (0 = ok). v1 installiert keine Datei, die diese Prüfung nicht besteht.
+Installierte v1-Geräte laden beim Start die neuste `Rechtschreibung.ahk` aus den Releases. Ab v2.0 ist das die Brücke (`legacy/Rechtschreibung.ahk`): Sie liest `update.json`, lädt die dort genannte Windows-Datei in denselben Ordner, stellt Autostart und Startmenü um, startet v2 und löscht sich selbst. Ohne Internet versucht sie es alle 5 Minuten. v2 übernimmt beim ersten Start die Einstellungen aus `settings.ini`.
+- Der Build hängt die Brücke automatisch an jedes Release, solange `legacy/` existiert. Sind alle v1-Geräte umgestellt (Tray-Tooltip zeigt v2), den Ordner `legacy/` löschen.
+- Prüfen: `AutoHotkey64.exe /ErrorStdOut /validate legacy\Rechtschreibung.ahk` (0 = ok). v1 installiert keine Datei, die diese Prüfung nicht besteht.
 
 ## Bei Änderungen beachten
 1. **Keine Tests, die per Tastendruck in fremde Fenster schreiben.** Ein solcher Test hat einmal in ein falsches Fenster geschrieben.

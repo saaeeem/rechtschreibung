@@ -41,9 +41,12 @@ Get-CimInstance Win32_Process -Filter "Name LIKE 'AutoHotkey%'" -ErrorAction Sil
 New-Item -ItemType Directory -Force $target | Out-Null
 $exe = Join-Path $target 'Rechtschreibung.exe'
 $tmp = Join-Path $target 'Rechtschreibung.download.exe'
-Write-Host 'Lade Rechtschreibung.exe ...'
-Invoke-WebRequest ($release + 'Rechtschreibung.exe') -OutFile $tmp -UseBasicParsing
-if ((Get-Item $tmp).Length -lt 5MB) { Remove-Item $tmp; throw 'Download unvollstaendig.' }
+# update.json (Manifest des Releases) nennt Datei und Pruefsumme
+$manifest = Invoke-RestMethod ($release + 'update.json') -UseBasicParsing
+$asset = $manifest.assets.windows
+Write-Host "Lade $($asset.file) ($($manifest.version)) ..."
+Invoke-WebRequest "https://github.com/saaeeem/rechtschreibung/releases/download/$($manifest.version)/$($asset.file)" -OutFile $tmp -UseBasicParsing
+if ((Get-FileHash $tmp -Algorithm SHA256).Hash -ne $asset.sha256) { Remove-Item $tmp; throw 'Download beschaedigt (Pruefsumme stimmt nicht).' }
 Move-Item $tmp $exe -Force
 # Reste von v1 entfernen (settings.ini bleibt: v2 uebernimmt daraus die Einstellungen)
 Remove-Item (Join-Path $target 'Rechtschreibung.ahk'), (Join-Path $target 'Rechtschreibung.bak.ahk'),

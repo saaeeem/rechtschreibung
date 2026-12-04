@@ -2,6 +2,13 @@
 #  - bei jedem Push auf v2 und manuell: nur Build + Tests, die .exe liegt als Artefakt beim Lauf
 #  - bei einem Tag v*: zusaetzlich ein Release-ENTWURF mit allen Dateien. Veroeffentlicht wird von Hand,
 #    erst nach dem gemeinsamen Test (Releases-Seite -> Entwurf -> Publish).
+#
+# Release-Dateien entstehen alle hier, von Hand muss nichts angehaengt werden:
+#  - update.json                    Manifest: einzige Datei, von der installierte Versionen abhaengen
+#  - Rechtschreibung.exe            Anwendung (Windows)
+#  - Einrichten.ps1, LanguageTool-Installieren.ps1
+#  - Rechtschreibung.ahk            nur solange legacy/Rechtschreibung.ahk existiert (Bruecke fuer v1-Geraete).
+#                                   Sind alle v1-Geraete umgestellt: Ordner legacy/ loeschen, fertig.
 name: Build
 
 on:
@@ -29,30 +36,41 @@ jobs:
       - name: Tests (reine Logik)
         run: python -m unittest discover -s tests -v
 
-      - name: Version pruefen (Tag = APP_VERSION)
-        if: startsWith(github.ref, 'refs/tags/')
+      - name: Version lesen und pruefen (Tag = APP_VERSION)
+        id: ver
         shell: pwsh
         run: |
           $v = (Select-String -Path src/rechtschreibung/__init__.py -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-          if ($v -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME passt nicht zu APP_VERSION $v" }
+          $y = (Select-String -Path src/rechtschreibung/__init__.py -Pattern 'APP_YEAR = "([^"]+)"').Matches[0].Groups[1].Value
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $v -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME passt nicht zu APP_VERSION $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "name=saaeeem-rechtschreibung_$v-$y" >> $env:GITHUB_OUTPUT
 
       - name: Build
         shell: pwsh
         run: ./build.ps1
 
+      - name: Release-Dateien zusammenstellen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item dist/Rechtschreibung.exe, Einrichten.ps1, LanguageTool-Installieren.ps1 release/
+          if (Test-Path legacy/Rechtschreibung.ahk) { Copy-Item legacy/Rechtschreibung.ahk release/ }
+          $sha = (Get-FileHash release/Rechtschreibung.exe -Algorithm SHA256).Hash.ToLower()
+          @{ version = '${{ steps.ver.outputs.version }}'; assets = @{ windows = @{ file = 'Rechtschreibung.exe'; sha256 = $sha } } } |
+            ConvertTo-Json -Depth 5 | Set-Content release/update.json -Encoding utf8NoBOM
+          Get-Content release/update.json
+          Get-ChildItem release
+
       - uses: actions/upload-artifact@v4
         with:
           name: Rechtschreibung-windows
-          path: dist/Rechtschreibung.exe
+          path: release/
 
       - name: Release-Entwurf
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
           draft: true
-          name: saaeeem-rechtschreibung_${{ github.ref_name }}-2026
-          files: |
-            dist/Rechtschreibung.exe
-            Rechtschreibung.ahk
-            Einrichten.ps1
-            LanguageTool-Installieren.ps1
+          name: ${{ steps.ver.outputs.name }}
+          files: release/*

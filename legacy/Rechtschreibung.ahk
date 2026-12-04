@@ -4,7 +4,7 @@
 ;
 ; Installierte v1-Geraete laden beim Start die neuste Rechtschreibung.ahk aus den GitHub-Releases,
 ; pruefen sie und starten sie. Ab v2.0 ist das dieses Skript. Es
-;  1. laedt Rechtschreibung.exe vom neusten Release in denselben Ordner,
+;  1. liest update.json im neusten Release und laedt die dort genannte Windows-Datei in denselben Ordner,
 ;  2. stellt Autostart und Startmenue auf die .exe um,
 ;  3. startet v2 (v2 uebernimmt die Einstellungen aus settings.ini beim ersten Start selbst),
 ;  4. loescht sich danach selbst. Damit ist v1 entfernt.
@@ -15,7 +15,7 @@
 global APP_VERSION := "v2.0"
 global INSTALL_DIR := EnvGet("LOCALAPPDATA") "\Programs\Rechtschreibung"
 global EXE := INSTALL_DIR "\Rechtschreibung.exe"
-global EXE_URL := "https://github.com/saaeeem/rechtschreibung/releases/latest/download/Rechtschreibung.exe"
+global RELEASES := "https://github.com/saaeeem/rechtschreibung/releases/"
 global PROGRAMS := A_AppData "\Microsoft\Windows\Start Menu\Programs"
 global RETRY_MS := 5 * 60 * 1000
 global ANNOUNCED := false
@@ -37,7 +37,8 @@ Migrate() {
         try TrayTip("Rechtschreibung wird auf Version 2 umgestellt …", "Rechtschreibung")
     }
     tmp := INSTALL_DIR "\Rechtschreibung.download.exe"
-    if !(DownloadFile(EXE_URL, tmp) && IsValidExe(tmp)) {
+    url := ExeUrl()
+    if !(url != "" && DownloadFile(url, tmp) && IsValidExe(tmp)) {
         try FileDelete(tmp)
         SetTimer(Migrate, -RETRY_MS)          ; offline / GitHub nicht erreichbar -> spaeter nochmals
         return
@@ -64,6 +65,21 @@ Migrate() {
     try FileDelete(INSTALL_DIR "\Rechtschreibung.bak.ahk")
     try FileDelete(A_ScriptFullPath)
     ExitApp()
+}
+
+; Download-Adresse der Windows-Datei aus update.json (Manifest des neusten Releases)
+ExeUrl() {
+    tmp := A_Temp "\rs_update.json"
+    if !DownloadFile(RELEASES "latest/download/update.json", tmp)
+        return ""
+    try json := FileRead(tmp, "UTF-8")
+    catch
+        return ""
+    if !RegExMatch(json, '"version"\s*:\s*"(v[\d.]+)"', &v)
+        return ""
+    if !RegExMatch(json, 's)"windows"\s*:\s*\{[^}]*"file"\s*:\s*"([\w.\-]+\.exe)"', &f)
+        return ""
+    return RELEASES "download/" v[1] "/" f[1]
 }
 
 Shortcut(lnk, target, args) {
