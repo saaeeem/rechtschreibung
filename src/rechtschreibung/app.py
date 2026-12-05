@@ -20,20 +20,21 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 from . import APP_NAME, APP_TITLE  # noqa: E402
 from . import config, correct, htmlclip, updater  # noqa: E402
 from . import languagetool as lt  # noqa: E402
-from . import platform_win as plat  # noqa: E402
 from .claude import ClaudeError  # noqa: E402
 from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
-from .paths import is_installed_copy, own_exe  # noqa: E402
-from .ui import SettingsDialog, TipWindow, app_icon, apply_dark  # noqa: E402
+from .paths import DATA_DIR, SYSTEM, is_installed_copy, own_exe, own_target  # noqa: E402
+from .sysplat import plat  # noqa: E402
+from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, ask, hk_label  # noqa: E402
 
 UPDATE_DELAY_MS = 20_000   # nach dem Start, damit das Netzwerk bereit ist
 
 
 def log(msg: str) -> None:
-    """Kurzes Protokoll fuer die Fehlersuche (ohne Textinhalte): %APPDATA%\\saaeeem-rechtschreibung\\log.txt"""
+    """Kurzes Protokoll fuer die Fehlersuche (ohne Textinhalte): log.txt im Einstellungsordner
+    (Windows %APPDATA%\\saaeeem-rechtschreibung, macOS ~/Library/Application Support/saaeeem-rechtschreibung)."""
     try:
-        f = config.CONFIG_DIR / "log.txt"
+        f = DATA_DIR / "log.txt"
         if f.exists() and f.stat().st_size > 200_000:
             f.unlink()
         with f.open("a", encoding="utf-8") as fh:
@@ -87,16 +88,26 @@ class App(QObject):
         self.tray.activated.connect(lambda r: self.show_settings() if r == QSystemTrayIcon.DoubleClick else None)
         self._build_menu()
         self.tray.show()
-        log(f"Start {APP_NAME} ({'installiert' if is_installed_copy() else 'Entwicklung'})")
+        log(f"Start {APP_NAME} ({'installiert' if is_installed_copy() else 'Entwicklung'}, {SYSTEM})")
         self.apply_settings(starting=True)
         if is_installed_copy():
-            updater.cleanup(own_exe())
+            updater.cleanup(own_target())
             self._integrate()
             QTimer.singleShot(UPDATE_DELAY_MS, self._check_update)
         if "--updated" in sys.argv:
             self.notify(tr("updOk", APP_NAME))
         if is_new or "/einstellungen" in sys.argv or "--settings" in sys.argv:
             QTimer.singleShot(300, self.show_settings)
+        if plat.missing_permissions():   # macOS: Bedienungshilfen fuer Cmd+C/V
+            log(f"Berechtigung fehlt: {plat.missing_permissions()}")
+            QTimer.singleShot(1500, self.ask_permissions)
+
+    def ask_permissions(self) -> None:
+        """Fehlende Berechtigung erklaeren und auf Wunsch die Systemeinstellungen oeffnen (nur macOS)."""
+        plat.request_permissions()   # traegt die Anwendung in die Liste ein (System-Abfrage)
+        plat.activate_app()
+        if ask(tr("axNeeded")):
+            plat.open_permission_settings()
 
     # ---------- Einstellungen ----------
     def _build_menu(self):
@@ -132,8 +143,8 @@ class App(QObject):
             threading.Thread(target=lt.stop_server, daemon=True).start()
         if not starting and is_installed_copy():
             self._integrate()
-        self.tray.setToolTip(f"{APP_NAME}\nClaude: {s.hk_claude if s.claude_active else tr('notUsed')}\n"
-                             f"LanguageTool: {s.hk_lt if s.lt_active else tr('notUsed')}\n"
+        self.tray.setToolTip(f"{APP_NAME}\nClaude: {hk_label(s.hk_claude) if s.claude_active else tr('notUsed')}\n"
+                             f"LanguageTool: {hk_label(s.hk_lt) if s.lt_active else tr('notUsed')}\n"
                              f"{tr('language')}: {s.corr_lang}")
 
     def _integrate(self):
@@ -149,7 +160,7 @@ class App(QObject):
         for name, seq in self._failed:
             if self.hotkeys.register(name, seq):
                 log(f"Tastenkombination {name} {seq}: jetzt ok")
-                self.notify(f"{seq} ✓")
+                self.notify(f"{hk_label(seq)} ✓")
             else:
                 still.append((name, seq))
         self._failed = still
@@ -161,11 +172,12 @@ class App(QObject):
             self._dlg.activateWindow()
             return
         self._dlg = SettingsDialog(self.settings)
+        plat.activate_app()   # macOS: Fenster sonst hinter anderen Programmen
         if self._dlg.exec():
             self.apply_settings()
             s = self.settings
-            self.notify(f"Claude: {s.hk_claude if s.claude_active else tr('notUsed')}\n"
-                        f"LanguageTool: {s.hk_lt if s.lt_active else tr('notUsed')}\n"
+            self.notify(f"Claude: {hk_label(s.hk_claude) if s.claude_active else tr('notUsed')}\n"
+                        f"LanguageTool: {hk_label(s.hk_lt) if s.lt_active else tr('notUsed')}\n"
                         f"{tr('language')}: {lang_name(s.corr_lang, s.ui_lang)}", tr("saved"))
 
     # ---------- Update ----------
@@ -177,7 +189,7 @@ class App(QObject):
                     return
                 tag, url, sha = found
                 log(f"Update gefunden: {tag}")
-                if updater.download_and_swap(url, sha, own_exe()):
+                if updater.download_and_swap(url, sha, own_target()):
                     self.worker.update.emit(tag)
                 else:
                     log("Update verworfen (Pruefsumme falsch)")
@@ -237,12 +249,12 @@ class App(QObject):
     def _copy_selection(self) -> str:
         self.qapp.clipboard().clear()
         self.qapp.processEvents()
-        plat.send_ctrl("C")
+        plat.send_copy()
         return self._wait_clip_text()
 
     def _clip_html(self) -> str:
         md = self.qapp.clipboard().mimeData()
-        return htmlclip.fragment(md.html()) if md and md.hasHtml() else ""
+        return htmlclip.fragment_any(md.html(), plat.HTML_FRAGMENT_MARKERS) if md and md.hasHtml() else ""
 
     def _set_clip(self, plain: str, html: str = "") -> bool:
         """Zwischenablage setzen und pruefen (bis zu 5 Versuche) - nie eine leere/falsche Zwischenablage einfuegen."""
@@ -264,6 +276,11 @@ class App(QObject):
     def on_hotkey(self, engine: str):
         log(f"Tastenkombination ausgeloest: {engine} (busy={self.busy})")
         if self.busy:
+            return
+        if plat.missing_permissions():   # macOS ohne Bedienungshilfen: Cmd+C/V kaemen nicht an
+            log(f"Berechtigung fehlt: {plat.missing_permissions()}")
+            self.warn(tr("axMissing"))
+            self.ask_permissions()
             return
         self.busy = True
         try:
@@ -387,13 +404,25 @@ class App(QObject):
         if not unchanged:
             self.warn(tr("selChanged"))   # korrigierter Text bleibt in der Zwischenablage
             return
-        plat.send_ctrl("V")
+        plat.send_paste()
         QTimer.singleShot(400, lambda: cb.setMimeData(saved))
         self.show_count(count)
 
 
 
+def selftest() -> int:
+    """--selftest: Plattformteil laden und pruefen, ohne Fenster und ohne Tastendruck (Pruefung im Build)."""
+    try:
+        print(f"{APP_NAME} selftest: {plat.selftest()}", flush=True)
+        return 0
+    except Exception as e:
+        print(f"{APP_NAME} selftest FEHLER: {e!r}", flush=True)
+        return 1
+
+
 def main():
+    if "--selftest" in sys.argv:
+        return selftest()
     qapp = QApplication(sys.argv)
     qapp.setQuitOnLastWindowClosed(False)
     qapp.setApplicationName(APP_TITLE)

@@ -15,22 +15,28 @@ from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
 from .i18n import tr
 from .languages import CORR_LANGS, UI_LANGS, lang_name
 from .paths import is_installed_copy, resource
-from .platform_win import run_script_in_console
+from .sysplat import plat
 
 
 def lt_installer() -> Path | None:
-    """Installationsskript fuer LanguageTool: mitgeliefert, sonst vom neusten Release laden."""
-    p = resource("LanguageTool-Installieren.ps1")
+    """Installationsskript fuer LanguageTool (.ps1 bzw. .command): mitgeliefert, sonst vom neusten Release laden."""
+    name = plat.LT_INSTALLER
+    p = resource(name)
     if p.exists():
         return p
-    tmp = Path(tempfile.gettempdir()) / "LanguageTool-Installieren.ps1"
+    tmp = Path(tempfile.gettempdir()) / name
     try:
-        url = f"https://github.com/{REPO}/releases/latest/download/LanguageTool-Installieren.ps1"
+        url = f"https://github.com/{REPO}/releases/latest/download/{name}"
         with urllib.request.urlopen(url, timeout=15) as r:
             tmp.write_bytes(r.read())
         return tmp
     except Exception:
         return None
+
+
+def hk_label(seq: str) -> str:
+    """Tastenkombination fuer die Anzeige: Windows 'Ctrl+Alt+Q', macOS '⌃⌥Q'."""
+    return QKeySequence(seq).toString(QKeySequence.NativeText) if seq else ""
 
 
 def ask(text: str, parent: QWidget | None = None) -> bool:
@@ -263,7 +269,7 @@ class SettingsDialog(QDialog):
                 message(tr("ltNoScript"), "warn", self)
                 use_lt = False
             elif ask(tr("ltAsk"), self):
-                run_script_in_console(script)
+                plat.run_installer(script)
             else:
                 use_lt = False
             if not use_lt and not (use_cl and c):

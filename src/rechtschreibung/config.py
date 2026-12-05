@@ -2,18 +2,23 @@
 
 import configparser
 import json
-import os
 from dataclasses import asdict, dataclass
-from pathlib import Path
 
 from .languages import BY_CODE
+from .paths import DATA_DIR, INSTALL_DIR, SYSTEM
 
-CONFIG_DIR = Path(os.environ.get("APPDATA", Path.home())) / "saaeeem-rechtschreibung"
+CONFIG_DIR = DATA_DIR
 CONFIG_FILE = CONFIG_DIR / "settings.json"
-OLD_INI = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Rechtschreibung" / "settings.ini"
+OLD_INI = INSTALL_DIR / "settings.ini" if SYSTEM == "windows" else None   # nur v1 (Windows)
 
-DEFAULT_HK_CLAUDE = "Ctrl+Alt+Q"
-DEFAULT_HK_LT = "Ctrl+Alt+W"
+
+def default_hotkeys(system: str = SYSTEM) -> tuple[str, str]:
+    """Standard-Tasten (Qt-Schreibweise). Auf dem Mac steht in Qt 'Ctrl' fuer Cmd und 'Meta' fuer Control:
+    Control+Option+Q/W kollidieren dort kaum mit anderen Programmen."""
+    return ("Meta+Alt+Q", "Meta+Alt+W") if system == "macos" else ("Ctrl+Alt+Q", "Ctrl+Alt+W")
+
+
+DEFAULT_HK_CLAUDE, DEFAULT_HK_LT = default_hotkeys()
 
 
 @dataclass
@@ -26,7 +31,7 @@ class Settings:
     hk_lt: str = DEFAULT_HK_LT
     show_tray: bool = True    # Meldung unten rechts
     show_tip: bool = True     # Hinweis neben dem Text
-    autostart: bool = True    # mit Windows starten (nur die installierte .exe)
+    autostart: bool = True    # mit dem System starten (nur die installierte Anwendung)
 
     def save(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -47,7 +52,7 @@ def ahk_to_qt(hk: str) -> str:
 
 
 def _read_old_ini() -> Settings | None:
-    if not OLD_INI.exists():
+    if OLD_INI is None or not OLD_INI.exists():
         return None
     raw = OLD_INI.read_bytes()
     text = raw.decode("utf-16") if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else raw.decode("utf-8", "replace")

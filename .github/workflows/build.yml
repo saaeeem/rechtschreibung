@@ -1,19 +1,22 @@
-# Baut Rechtschreibung.exe auf Windows.
-#  - bei jedem Push auf v2 und manuell: nur Build + Tests, die .exe liegt als Artefakt beim Lauf
+# Baut Rechtschreibung fuer Windows (.exe) und macOS (.app, Apple Silicon).
+#  - bei jedem Push auf v2/v2.1 und manuell: Tests + Build auf beiden Systemen, Dateien als Artefakte beim Lauf
 #  - bei einem Tag v*: zusaetzlich ein Release-ENTWURF mit allen Dateien. Veroeffentlicht wird von Hand,
-#    erst nach dem gemeinsamen Test (Releases-Seite -> Entwurf -> Publish).
+#    erst nach dem Test (Releases-Seite -> Entwurf -> Publish).
 #
 # Release-Dateien entstehen alle hier, von Hand muss nichts angehaengt werden:
 #  - update.json                    Manifest: einzige Datei, von der installierte Versionen abhaengen
+#                                   {"version", "assets": {"windows": {...}, "macos": {...}}}
 #  - Rechtschreibung.exe            Anwendung (Windows)
-#  - Einrichten.ps1, LanguageTool-Installieren.ps1
+#  - Rechtschreibung-macos.zip      Anwendung (macOS, Rechtschreibung.app)
+#  - Einrichten.ps1, LanguageTool-Installieren.ps1           (Windows)
+#  - Einrichten.sh, LanguageTool-Installieren.command        (macOS)
 #  - Rechtschreibung.ahk            nur solange legacy/Rechtschreibung.ahk existiert (Bruecke fuer v1-Geraete).
 #                                   Sind alle v1-Geraete umgestellt: Ordner legacy/ loeschen, fertig.
 name: Build
 
 on:
   push:
-    branches: [v2]
+    branches: [v2, v2.1]
     tags: ["v*"]
   workflow_dispatch:
 
@@ -36,35 +39,105 @@ jobs:
       - name: Tests (reine Logik)
         run: python -m unittest discover -s tests -v
 
-      - name: Version lesen und pruefen (Tag = APP_VERSION)
-        id: ver
-        shell: pwsh
-        run: |
-          $v = (Select-String -Path src/rechtschreibung/__init__.py -Pattern 'APP_VERSION = "([^"]+)"').Matches[0].Groups[1].Value
-          $y = (Select-String -Path src/rechtschreibung/__init__.py -Pattern 'APP_YEAR = "([^"]+)"').Matches[0].Groups[1].Value
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $v -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME passt nicht zu APP_VERSION $v" }
-          "version=$v" >> $env:GITHUB_OUTPUT
-          "name=saaeeem-rechtschreibung_$v-$y" >> $env:GITHUB_OUTPUT
-
       - name: Build
         shell: pwsh
         run: ./build.ps1
 
-      - name: Release-Dateien zusammenstellen
+      - name: Selbsttest der .exe (ohne Fenster, ohne Tastendruck)
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force release | Out-Null
-          Copy-Item dist/Rechtschreibung.exe, Einrichten.ps1, LanguageTool-Installieren.ps1 release/
-          if (Test-Path legacy/Rechtschreibung.ahk) { Copy-Item legacy/Rechtschreibung.ahk release/ }
-          $sha = (Get-FileHash release/Rechtschreibung.exe -Algorithm SHA256).Hash.ToLower()
-          @{ version = '${{ steps.ver.outputs.version }}'; assets = @{ windows = @{ file = 'Rechtschreibung.exe'; sha256 = $sha } } } |
-            ConvertTo-Json -Depth 5 | Set-Content release/update.json -Encoding utf8NoBOM
-          Get-Content release/update.json
-          Get-ChildItem release
+          $p = Start-Process dist/Rechtschreibung.exe -ArgumentList '--selftest' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Selbsttest fehlgeschlagen ($($p.ExitCode))" }
+
+      - name: Dateien zusammenstellen
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item dist/Rechtschreibung.exe, Einrichten.ps1, LanguageTool-Installieren.ps1 out/
+          if (Test-Path legacy/Rechtschreibung.ahk) { Copy-Item legacy/Rechtschreibung.ahk out/ }
+          Get-ChildItem out
 
       - uses: actions/upload-artifact@v4
         with:
           name: Rechtschreibung-windows
+          path: out/
+
+  macos:
+    runs-on: macos-latest   # Apple Silicon (arm64)
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Abhaengigkeiten
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Tests (reine Logik)
+        run: python -m unittest discover -s tests -v
+
+      - name: Build
+        run: bash build_mac.sh
+
+      - name: Selbsttest der .app (ohne Fenster, ohne Tastendruck)
+        run: dist/Rechtschreibung.app/Contents/MacOS/Rechtschreibung --selftest
+
+      - name: Skripte pruefen
+        run: |
+          bash -n Einrichten.sh
+          bash -n LanguageTool-Installieren.command
+
+      - name: Dateien zusammenstellen
+        run: |
+          mkdir -p out
+          cp dist/Rechtschreibung-macos.zip Einrichten.sh LanguageTool-Installieren.command out/
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rechtschreibung-macos
+          path: out/
+
+  release:
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version lesen und pruefen (Tag = APP_VERSION)
+        id: ver
+        run: |
+          v=$(sed -n 's/^APP_VERSION = "\(.*\)"/\1/p' src/rechtschreibung/__init__.py)
+          y=$(sed -n 's/^APP_YEAR = "\(.*\)"/\1/p' src/rechtschreibung/__init__.py)
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$v" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME passt nicht zu APP_VERSION $v"; exit 1
+          fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "name=saaeeem-rechtschreibung_$v-$y" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+
+      - name: update.json erzeugen
+        run: |
+          python3 - <<'EOF'
+          import hashlib, json, pathlib
+          rel = pathlib.Path("release")
+          sha = lambda f: hashlib.sha256((rel / f).read_bytes()).hexdigest()
+          data = {"version": "${{ steps.ver.outputs.version }}",
+                  "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": sha("Rechtschreibung.exe")},
+                             "macos": {"file": "Rechtschreibung-macos.zip", "sha256": sha("Rechtschreibung-macos.zip")}}}
+          (rel / "update.json").write_text(json.dumps(data, indent=2), encoding="utf-8")
+          print(json.dumps(data, indent=2))
+          EOF
+          ls -la release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Rechtschreibung-release
           path: release/
 
       - name: Release-Entwurf

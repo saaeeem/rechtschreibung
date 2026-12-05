@@ -1,7 +1,8 @@
 """Windows-Sonderteil: Tastenkombinationen (RegisterHotKey), Tasten senden, aktives Fenster/Programm,
 Word/Outlook ueber COM, Java/LanguageTool-Prozesse, Autostart- und Startmenue-Verknuepfungen.
 
-Linux (v2.1) und macOS (v2.2) bekommen je ein eigenes Modul mit denselben Funktionsnamen."""
+Gleiche Namen wie platform_mac (macOS) und spaeter platform_linux, Liste in sysplat.REQUIRED.
+Nicht direkt importieren, sondern ueber sysplat: from .sysplat import plat"""
 
 import ctypes
 import os
@@ -26,6 +27,8 @@ MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
 KEYEVENTF_KEYUP = 0x2
 PLATFORM = "windows"   # Schluessel in update.json (Release-Manifest)
+LT_INSTALLER = "LanguageTool-Installieren.ps1"
+HTML_FRAGMENT_MARKERS = True   # "HTML Format" der Zwischenablage hat StartFragment/EndFragment
 
 _NAMED_KEYS = {"SPACE": 0x20, "INS": 0x2D, "INSERT": 0x2D, "DEL": 0x2E, "DELETE": 0x2E, "HOME": 0x24, "END": 0x23,
                "PGUP": 0x21, "PGDOWN": 0x22, "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
@@ -111,6 +114,14 @@ def send_ctrl(letter: str) -> None:
     user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
 
 
+def send_copy() -> None:
+    send_ctrl("C")
+
+
+def send_paste() -> None:
+    send_ctrl("V")
+
+
 def foreground_window() -> int:
     return int(user32.GetForegroundWindow() or 0)
 
@@ -130,6 +141,25 @@ def window_process_name(hwnd: int) -> str:
         return ""
     finally:
         kernel32.CloseHandle(h)
+
+
+# ====================================================================
+# Berechtigungen (unter Windows nicht noetig)
+# ====================================================================
+def missing_permissions() -> list[str]:
+    return []
+
+
+def request_permissions() -> None:
+    pass
+
+
+def open_permission_settings() -> None:
+    pass
+
+
+def activate_app() -> None:
+    pass
 
 
 # ====================================================================
@@ -264,7 +294,7 @@ def kill_processes(cmdline_contains: str) -> int:
     return n
 
 
-def run_script_in_console(script: Path) -> None:
+def run_installer(script: Path) -> None:
     """PowerShell-Skript sichtbar in einem eigenen Fenster starten (z. B. LanguageTool-Installation)."""
     subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
                      creationflags=subprocess.CREATE_NEW_CONSOLE)
@@ -320,3 +350,8 @@ def ensure_start_menu(exe: Path) -> None:
         _shortcut(MENU_LNK, exe, "--settings")
     if OLD_MENU_LNK.exists():
         OLD_MENU_LNK.unlink()
+
+
+def selftest() -> dict:
+    """Kurzpruefung der gebauten Anwendung (--selftest, ohne Fenster und ohne Tastendruck)."""
+    return {"platform": PLATFORM, "hotkey": parse_hotkey("Ctrl+Alt+Q"), "java": bool(find_java())}

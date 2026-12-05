@@ -8,7 +8,6 @@ Filter (Schutz vor Fehlkorrekturen):
 """
 
 import json
-import os
 import re
 import subprocess
 import threading
@@ -19,13 +18,13 @@ import urllib.request
 from pathlib import Path
 
 from . import htmlclip
-from . import platform_win as plat
+from .paths import LT_DIR, SYSTEM
+from .sysplat import plat
 from .languages import BY_CODE
 
 PORT = 8081
 # 127.0.0.1 statt "localhost": sonst wird zuerst IPv6 versucht und es haengt bis zum Timeout
 BASE = f"http://127.0.0.1:{PORT}/v2"
-LT_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "LanguageTool"
 JAR = "languagetool-server.jar"
 
 SKIP_CATEGORIES = {"TYPOGRAPHY", "STYLE", "REDUNDANCY", "COLLOQUIALISMS"}
@@ -48,7 +47,7 @@ def find_jar() -> Path | None:
 
 
 def find_java() -> str | None:
-    """Von LanguageTool-Installieren.ps1 hinterlegter Pfad (Java 17+), sonst Suche."""
+    """Vom Installationsskript (LanguageTool-Installieren.ps1/.command) hinterlegter Pfad (Java 17+), sonst Suche."""
     try:
         p = (LT_DIR / "java.txt").read_text(encoding="utf-8-sig").strip()
         if p and Path(p).exists():
@@ -85,7 +84,8 @@ def start_server() -> bool:
         if not (jar and java):
             return False
         if time.time() - _started > 90:   # nicht mehrfach starten
-            subprocess.Popen([java, "-Xmx768m", "-cp", str(jar), "org.languagetool.server.HTTPServer",
+            headless = [] if SYSTEM == "windows" else ["-Djava.awt.headless=true"]   # macOS: kein Dock-Symbol
+            subprocess.Popen([java, "-Xmx768m", *headless, "-cp", str(jar), "org.languagetool.server.HTTPServer",
                               "--port", str(PORT)], cwd=str(jar.parent), creationflags=plat.NO_WINDOW,
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             _started = time.time()

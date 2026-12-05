@@ -1,4 +1,8 @@
-"""Texte der Oberflaeche in Deutsch und Englisch. Neue Texte immer in BEIDEN Sprachen ergaenzen."""
+"""Texte der Oberflaeche in Deutsch und Englisch. Neue Texte immer in BEIDEN Sprachen ergaenzen.
+Abweichende Texte fuer ein System stehen unter '<Schluessel>@macos' (spaeter '@linux') und ersetzen dort
+den normalen Text, z. B. Cmd statt Ctrl."""
+
+from .paths import SYSTEM
 
 TEXTS = {
     "settings":      ("Einstellungen", "Settings"),
@@ -64,7 +68,30 @@ TEXTS = {
     "updOk":         ("Neue Version installiert: {0}", "New version installed: {0}"),
     "corrErr":       ("Fehler bei der Korrektur: {0}\nEs wurde nichts geändert.", "Error during correction: {0}\nNothing was changed."),
     "alreadyRunning": ("Rechtschreibung läuft bereits (Tray-Symbol).", "Rechtschreibung is already running (tray icon)."),
+    "axNeeded":      ("Rechtschreibung braucht die Berechtigung «Bedienungshilfen», um markierten Text zu kopieren und einzufügen (Cmd+C / Cmd+V).\n\nSystemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → «Rechtschreibung» einschalten. Falls es danach nicht geht: Rechtschreibung beenden und neu starten.\n\nEinstellungen jetzt öffnen?",
+                      "Rechtschreibung needs the «Accessibility» permission to copy and paste the selected text (Cmd+C / Cmd+V).\n\nSystem Settings → Privacy & Security → Accessibility → turn on «Rechtschreibung». If it still does not work afterwards: quit Rechtschreibung and start it again.\n\nOpen the settings now?"),
+    "axMissing":     ("Berechtigung «Bedienungshilfen» fehlt. Es wurde nichts geändert.", "«Accessibility» permission missing. Nothing was changed."),
 }
+
+# Abweichungen auf macOS (Cmd statt Ctrl, Mac statt PC, Menüleiste statt Tray)
+TEXTS.update({
+    "useLt@macos":       ("LanguageTool verwenden (gratis, lokal auf diesem Mac)", "Use LanguageTool (free, runs locally on this Mac)"),
+    "showTray@macos":    ("Mitteilungen (oben rechts)", "Notifications (top right)"),
+    "privacy@macos":     ("Claude: Text wird an Anthropic gesendet. LanguageTool: Text bleibt auf diesem Mac.\nTastenfeld leer lassen = Kombination deaktiviert.",
+                          "Claude: text is sent to Anthropic. LanguageTool: text stays on this Mac.\nLeave a key field empty to disable it."),
+    "needMod@macos":     ("Bitte eine Kombination mit Control, Option oder Cmd verwenden (z. B. Control+Option+Q), sonst wird die Taste beim normalen Schreiben ausgelöst: {0}",
+                          "Please use a combination with Control, Option or Cmd (e.g. Control+Option+Q), otherwise the key fires while typing normally: {0}"),
+    "selChanged@macos":  ("Die Markierung hat sich während der Korrektur geändert (anderes Fenster oder andere Stelle angeklickt).\n\nEs wurde nichts eingefügt oder geändert.\nDer korrigierte Text liegt in der Zwischenablage: Text wieder markieren und Cmd+V drücken.",
+                          "The selection changed during the correction (another window or position was clicked).\n\nNothing was pasted or changed.\nThe corrected text is on the clipboard: select the text again and press Cmd+V."),
+    "claudeMissing@macos": ("Claude Code CLI (claude) nicht gefunden. Bitte im Terminal installieren: curl -fsSL https://claude.ai/install.sh | bash",
+                            "Claude Code CLI (claude) not found. Please install it in Terminal: curl -fsSL https://claude.ai/install.sh | bash"),
+    "ltMissing@macos":   ("LanguageTool ist auf diesem Mac nicht installiert (Java oder LanguageTool fehlt).\nIn den Einstellungen «LanguageTool verwenden» anhaken, dann wird es installiert.",
+                          "LanguageTool is not installed on this Mac (Java or LanguageTool missing).\nTick «Use LanguageTool» in the settings to install it."),
+    "ltAsk@macos":       ("LanguageTool ist auf diesem Mac noch nicht installiert.\n\nJetzt installieren?\n- Java 17 (Eclipse Temurin, nur für LanguageTool, ohne Administratorrechte)\n- LanguageTool von languagetool.org (ca. 240 MB)\n\nDie Installation läuft im Terminal.",
+                          "LanguageTool is not installed on this Mac yet.\n\nInstall now?\n- Java 17 (Eclipse Temurin, only for LanguageTool, no administrator rights)\n- LanguageTool from languagetool.org (approx. 240 MB)\n\nThe installation runs in Terminal."),
+    "autostart@macos":   ("Beim Anmelden starten", "Start at login"),
+    "alreadyRunning@macos": ("Rechtschreibung läuft bereits (Symbol in der Menüleiste).", "Rechtschreibung is already running (menu bar icon)."),
+})
 
 _lang = "en"
 
@@ -74,6 +101,7 @@ def set_lang(lang: str) -> None:
     _lang = "de" if lang == "de" else "en"
 
 
-def tr(key: str, *args) -> str:
-    de, en = TEXTS[key]
+def tr(key: str, *args, system: str = SYSTEM) -> str:
+    """Text in der gewaehlten Sprache; '<key>@<system>' ersetzt den normalen Text auf diesem System."""
+    de, en = TEXTS.get(f"{key}@{system}") or TEXTS[key]
     return (de if _lang == "de" else en).format(*args)

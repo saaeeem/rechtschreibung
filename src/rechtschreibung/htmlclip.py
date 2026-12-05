@@ -12,6 +12,19 @@ def fragment(full_html: str) -> str:
     return m.group(1) if m else ""
 
 
+def fragment_any(full_html: str, markers: bool = True) -> str:
+    """Wie fragment(). markers=False (macOS): HTML ohne Marken -> Inhalt von <body> ohne
+    <meta>/<html>/<head>-Rahmen. Mit Marken gilt immer der markierte Teil."""
+    if markers or _FRAG.search(full_html or ""):
+        return fragment(full_html)
+    s = full_html or ""
+    m = re.search(r"(?is)<body[^>]*>(.*)</body>", s)
+    if m:
+        s = m.group(1)
+    s = re.sub(r"(?is)<head\b.*?</head>|<meta\b[^>]*>|</?html\b[^>]*>|</?body\b[^>]*>", "", s)
+    return s.strip()
+
+
 def wrap(frag: str) -> str:
     """Fragment als vollstaendiges HTML mit Marken (Qt erzeugt daraus das Windows-Format 'HTML Format')."""
     return f"<html><body><!--StartFragment-->{frag}<!--EndFragment--></body></html>"

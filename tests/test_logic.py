@@ -11,7 +11,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from rechtschreibung import correct, htmlclip, updater  # noqa: E402
 from rechtschreibung import languagetool as lt  # noqa: E402
 from rechtschreibung.claude import ClaudeError, extract_result  # noqa: E402
-from rechtschreibung.config import ahk_to_qt  # noqa: E402
+from rechtschreibung.config import ahk_to_qt, default_hotkeys  # noqa: E402
+from rechtschreibung import claude, i18n, paths, platform_mac, sysplat  # noqa: E402
 
 
 def lt_match(offset, length, rep, cat="TYPOS", issue="misspelling"):
@@ -136,6 +137,125 @@ class Misc(unittest.TestCase):
     def test_ahk_hotkeys(self):
         self.assertEqual(ahk_to_qt("^!q"), "Ctrl+Alt+Q")
         self.assertEqual(ahk_to_qt("+#F9"), "Shift+Meta+F9")
+
+    def test_manifest_macos(self):
+        sha = "b" * 64
+        m = {"version": "v9.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": "a" * 64},
+                                           "macos": {"file": "Rechtschreibung-macos.zip", "sha256": sha}}}
+        self.assertEqual(updater.parse_manifest(m, "macos")[1],
+                         "https://github.com/saaeeem/rechtschreibung/releases/download/v9.1/Rechtschreibung-macos.zip")
+        self.assertEqual(updater.parse_manifest(m, "windows")[1][-19:], "Rechtschreibung.exe")
+
+    def test_update_siblings(self):
+        self.assertEqual(updater.sibling(Path("/x/Rechtschreibung.exe"), "old").name, "Rechtschreibung.old.exe")
+        self.assertEqual(updater.sibling(Path("/x/Rechtschreibung.app"), "new").name, "Rechtschreibung.new.app")
+
+
+# ====================================================================
+# Plattformen (laufen auf Windows und macOS, ohne Tastendruck oder Fenster)
+# ====================================================================
+SRC = Path(__file__).resolve().parents[1] / "src" / "rechtschreibung"
+
+
+def top_level_names(module_file: str) -> set[str]:
+    """Namen auf oberster Ebene eines Moduls, ohne es zu importieren (platform_win laedt sonst user32)."""
+    import ast
+    tree = ast.parse((SRC / module_file).read_text(encoding="utf-8"))
+    names = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for t in node.targets:
+                for n in ast.walk(t):
+                    if isinstance(n, ast.Name):
+                        names.add(n.id)
+    return names
+
+
+class Platforms(unittest.TestCase):
+    def test_module_choice(self):
+        self.assertEqual(sysplat.module_name("win32"), "platform_win")
+        self.assertEqual(sysplat.module_name("darwin"), "platform_mac")
+        self.assertEqual(sysplat.module_name("linux"), "platform_linux")
+        self.assertIn(sysplat.plat.PLATFORM, ("windows", "macos"))
+        self.assertEqual(sysplat.plat.PLATFORM, paths.SYSTEM)
+
+    def test_same_names_everywhere(self):
+        for f in ("platform_win.py", "platform_mac.py"):
+            missing = set(sysplat.REQUIRED) - top_level_names(f)
+            self.assertFalse(missing, f"{f} fehlt: {missing}")
+
+    def test_only_sysplat_imports_platform_modules(self):
+        for f in SRC.glob("*.py"):
+            if f.name in ("sysplat.py",) or f.name.startswith("platform_"):
+                continue
+            text = f.read_text(encoding="utf-8")
+            self.assertNotIn("platform_win", text, f.name)
+            self.assertNotIn("platform_mac", text, f.name)
+
+    def test_mac_hotkeys(self):
+        # Qt auf dem Mac: Ctrl = Cmd, Meta = Control, Alt = Option
+        self.assertEqual(platform_mac.parse_hotkey("Meta+Alt+Q"), (platform_mac.CONTROL_KEY | platform_mac.OPTION_KEY, 0x0C))
+        self.assertEqual(platform_mac.parse_hotkey("Ctrl+Shift+F5"), (platform_mac.CMD_KEY | platform_mac.SHIFT_KEY, 0x60))
+        self.assertEqual(platform_mac.parse_hotkey("Meta+Alt+Space")[1], 0x31)
+        self.assertIsNone(platform_mac.parse_hotkey(""))
+        self.assertIsNone(platform_mac.parse_hotkey("Ctrl+Ä"))
+        # Schweizer Tastatur: Z liegt dort, wo auf der US-Tastatur Y ist
+        self.assertEqual(platform_mac.parse_hotkey("Meta+Alt+Z", {"Z": 0x10})[1], 0x10)
+        self.assertEqual(platform_mac.parse_hotkey("Meta+Alt+Z")[1], 0x06)
+
+    def test_launch_agent(self):
+        import plistlib
+        exe = Path("/Users/test/Applications/Rechtschreibung.app/Contents/MacOS/Rechtschreibung")
+        d = plistlib.loads(platform_mac.launch_agent_plist(exe))
+        self.assertEqual(d["Label"], "ch.saaeeem.rechtschreibung")
+        self.assertEqual(d["ProgramArguments"], [str(exe)])
+        self.assertTrue(d["RunAtLoad"])
+        self.assertFalse(d["KeepAlive"])
+
+    def test_paths(self):
+        home = Path("/Users/test")
+        self.assertEqual(paths.data_dir("macos", home, {}), home / "Library/Application Support/saaeeem-rechtschreibung")
+        self.assertEqual(paths.install_target("macos", home, {}), home / "Applications/Rechtschreibung.app")
+        self.assertEqual(paths.lt_dir("macos", home, {}).name, "LanguageTool")
+        win = {"APPDATA": r"C:\U\AppData\Roaming", "LOCALAPPDATA": r"C:\U\AppData\Local"}
+        self.assertEqual(paths.data_dir("windows", home, win), Path(r"C:\U\AppData\Roaming") / "saaeeem-rechtschreibung")
+        self.assertEqual(paths.install_target("windows", home, win),
+                         Path(r"C:\U\AppData\Local") / "Programs" / "Rechtschreibung" / "Rechtschreibung.exe")
+        self.assertEqual(paths.lt_dir("windows", home, win), Path(r"C:\U\AppData\Local") / "Programs" / "LanguageTool")
+        self.assertEqual(paths.system_name("win32"), "windows")
+        self.assertEqual(paths.system_name("darwin"), "macos")
+
+    def test_bundle_of(self):
+        exe = Path("/Users/t/Applications/Rechtschreibung.app/Contents/MacOS/Rechtschreibung")
+        self.assertEqual(paths.bundle_of(exe, "macos"), Path("/Users/t/Applications/Rechtschreibung.app"))
+        self.assertEqual(paths.bundle_of(Path(r"C:\x\Rechtschreibung.exe"), "windows"), Path(r"C:\x\Rechtschreibung.exe"))
+
+    def test_default_hotkeys(self):
+        self.assertEqual(default_hotkeys("windows"), ("Ctrl+Alt+Q", "Ctrl+Alt+W"))
+        self.assertEqual(default_hotkeys("macos"), ("Meta+Alt+Q", "Meta+Alt+W"))
+
+    def test_texts(self):
+        for key, val in i18n.TEXTS.items():
+            self.assertEqual(len(val), 2, key)                      # immer Deutsch und Englisch
+            if "@" in key:
+                self.assertIn(key.split("@")[0], i18n.TEXTS, key)  # Abweichung nur zu bestehendem Text
+        self.assertIn("Cmd+V", i18n.tr("selChanged", system="macos"))
+        self.assertIn("Ctrl+V", i18n.tr("selChanged", system="windows"))
+
+    def test_claude_candidates(self):
+        c = claude.claude_candidates(Path("/Users/t"), {})
+        self.assertIn(Path("/opt/homebrew/bin/claude"), c)
+        self.assertIn(Path("/Users/t/.local/bin/claude"), c)
+
+    def test_html_without_markers(self):
+        mac = "<meta charset='utf-8'><b>Hallo</b> Welt"
+        self.assertEqual(htmlclip.fragment_any(mac, markers=False), "<b>Hallo</b> Welt")
+        self.assertEqual(htmlclip.fragment_any("<html><body><p>x</p></body></html>", markers=False), "<p>x</p>")
+        self.assertEqual(htmlclip.fragment_any(mac, markers=True), "")   # Windows unveraendert: ohne Marken leer
+        win = "<html><body><!--StartFragment--><i>a</i><!--EndFragment--></body></html>"
+        self.assertEqual(htmlclip.fragment_any(win, markers=False), "<i>a</i>")
 
 
 if __name__ == "__main__":

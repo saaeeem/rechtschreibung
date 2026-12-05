@@ -40,18 +40,28 @@ def extract_result(out: str) -> tuple[str, int]:
     return out, count
 
 
+def claude_candidates(home: Path, env: dict) -> list[Path]:
+    """Uebliche Installationsorte der Claude Code CLI. Programme, die nicht aus dem Terminal gestartet
+    werden (Autostart, Finder), kennen den PATH der Shell nicht - darum feste Orte zuerst."""
+    c = [home / ".local" / "bin" / "claude.exe", home / ".local" / "bin" / "claude"]
+    if env.get("APPDATA"):
+        c.append(Path(env["APPDATA"]) / "npm" / "claude.cmd")
+    c += [home / ".claude" / "local" / "claude", Path("/opt/homebrew/bin/claude"), Path("/usr/local/bin/claude"),
+          home / ".npm-global" / "bin" / "claude"]
+    return c
+
+
 def find_claude() -> str | None:
     home = Path.home()
-    for p in (home / ".local" / "bin" / "claude.exe", home / ".local" / "bin" / "claude",
-              Path(os.environ.get("APPDATA", "")) / "npm" / "claude.cmd"):
-        if p.exists():
+    for p in claude_candidates(home, os.environ):
+        if p.is_file():
             return str(p)
     found = shutil.which("claude")
     if found:
         return found
     # Claude-Desktop-App bringt eine eigene claude.exe mit (neuste verwenden)
     data = Path(os.environ.get("LOCALAPPDATA", "")) / "Claude-Data"
-    if data.is_dir():
+    if os.environ.get("LOCALAPPDATA") and data.is_dir():
         exes = sorted(data.rglob("claude.exe"), key=lambda p: p.stat().st_mtime, reverse=True)
         if exes:
             return str(exes[0])
