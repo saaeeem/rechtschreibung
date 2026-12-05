@@ -89,6 +89,16 @@ class ClaudeParsing(unittest.TestCase):
         with mock.patch.object(correct, "call_claude", return_value=out):
             self.assertEqual(correct.paragraphs("claude", ["eins", "zwei"], "de-CH"), (["Eins", "Zwei\nZeile"], 3))
 
+    def test_paragraph_keeps_edge_breaks(self):
+        # Word: Absatz endet mit zwei Shift+Enter (\v\v); Claude laesst Umbrueche am Rand weg
+        out = "<<<TEXT>>>\n<<<1>>>\nHallo, ich bin Sam.\n<<<2>>>\nIch liebe Schokolade.\n<<<ENDE>>>\n<<<FEHLER:4>>>"
+        sent = []
+        with mock.patch.object(correct, "call_claude", side_effect=lambda t, p: sent.append(t) or out):
+            res, n = correct.paragraphs("claude", ["Hallo ich bin sam\v\v", "\vIch liebe scxhokolade"], "de-CH")
+        self.assertEqual(res, ["Hallo, ich bin Sam.\v\v", "\vIch liebe Schokolade."])
+        self.assertNotIn("sam\n\n", sent[0])   # Rand wird gar nicht erst gesendet
+        self.assertEqual(correct.split_edges(" \vText a\vb \v"), (" \v", "Text a\vb", " \v"))
+
     def test_paragraph_mismatch(self):
         with mock.patch.object(correct, "call_claude", return_value="<<<1>>>\nEins und zwei\n<<<FEHLER:1>>>"):
             with self.assertRaises(ClaudeError):

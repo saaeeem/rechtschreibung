@@ -29,9 +29,12 @@ def paragraphs(engine: str, texts: list[str], corr_lang: str, on_wait=None) -> t
     """Word/Outlook: alle Absaetze in einem Aufruf. Claude bekommt sie mit Markern <<<n>>> getrennt."""
     if engine == "lt":
         return lt.correct_paragraphs(texts, corr_lang, on_wait)
+    # Umbrueche/Leerzeichen am Anfang und Ende eines Absatzes gar nicht senden und danach unveraendert
+    # wieder anhaengen: Claude und das Auswerten der Marker verlieren sie sonst (z. B. Shift+Enter am Absatzende).
+    parts = [split_edges(t) for t in texts]
     # Zeilenumbruch innerhalb eines Absatzes (Shift+Enter) liefert Word als \v -> als \n senden,
     # sonst geht er bei Claude verloren. Zurueck in \v wandelt office_apply.
-    inp = "".join(f"<<<{i}>>>\n{t.replace(chr(11), chr(10))}\n" for i, t in enumerate(texts, 1))
+    inp = "".join(f"<<<{i}>>>\n{core.replace(chr(11), chr(10))}\n" for i, (_, core, _) in enumerate(parts, 1))
     prompt = build_prompt(corr_lang, " The text consists of sections starting with <<<n>>>. Correct each section "
                                      "separately, keep all markers <<<n>>> unchanged in the same order and do not "
                                      "merge sections. Keep all line breaks inside a section exactly.")
@@ -39,4 +42,20 @@ def paragraphs(engine: str, texts: list[str], corr_lang: str, on_wait=None) -> t
     found = {int(m.group(1)): m.group(2).rstrip("\r\n") for m in _SECTION.finditer(out)}
     if sorted(found) != list(range(1, len(texts) + 1)):
         raise ClaudeError("para-mismatch")
-    return [found[i] for i in range(1, len(texts) + 1)], count
+    out_texts = []
+    for i, (lead, core, trail) in enumerate(parts, 1):
+        res = found[i].strip(_EDGE)
+        out_texts.append(lead + res + trail if res else texts[i - 1])   # leere Antwort -> Absatz unveraendert
+    return out_texts, count
+
+
+_EDGE = " \t\r\n\v"
+
+
+def split_edges(t: str) -> tuple[str, str, str]:
+    """'\\vText\\v\\v' -> ('\\v', 'Text', '\\v\\v'): Rand aus Leerzeichen und Umbruechen, Kern, Rand."""
+    core = t.strip(_EDGE)
+    if not core:
+        return t, "", ""
+    start = len(t) - len(t.lstrip(_EDGE))
+    return t[:start], core, t[start + len(core):]
