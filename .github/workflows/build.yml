@@ -10,8 +10,6 @@
 #  - Rechtschreibung-macos.zip      Anwendung (macOS, Rechtschreibung.app)
 #  - Einrichten.ps1, LanguageTool-Installieren.ps1           (Windows)
 #  - Einrichten.sh, LanguageTool-Installieren.command        (macOS)
-#  - Rechtschreibung.ahk            nur solange legacy/Rechtschreibung.ahk existiert (Bruecke fuer v1-Geraete).
-#                                   Sind alle v1-Geraete umgestellt: Ordner legacy/ loeschen, fertig.
 name: Build
 
 on:
@@ -54,7 +52,6 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item dist/Rechtschreibung.exe, Einrichten.ps1, LanguageTool-Installieren.ps1 out/
-          if (Test-Path legacy/Rechtschreibung.ahk) { Copy-Item legacy/Rechtschreibung.ahk out/ }
           Get-ChildItem out
 
       - uses: actions/upload-artifact@v4

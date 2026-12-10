@@ -22,8 +22,6 @@ irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einricht
 
 Ohne die erste Zeile fragt das Skript, ob Claude Code installiert werden soll (**optional**, braucht ein Claude-Abo), und bei installiertem Claude nach der Anmeldung. Danach legt es `Rechtschreibung.exe` lokal ab und startet sie mit dem Einstellungsfenster. Autostart und Startmenü-Eintrag richtet die Anwendung selbst ein. Ist Claude Code nicht installiert, schlägt das Einstellungsfenster beim ersten Start LanguageTool vor. Wird Claude später angehakt, ohne installiert zu sein, erklärt die Anwendung, wie man es nachinstalliert.
 
-**Bereits installierte Version 1 (AutoHotkey):** Sie stellt sich beim nächsten Start selbst auf Version 2 um. Die Einstellungen werden übernommen, es ist nichts zu tun.
-
 **LanguageTool** ist standardmässig aus. Wer es möchte, setzt im Einstellungsfenster den Haken «LanguageTool verwenden». Dann werden Java 17 (Administrator-Abfrage) und LanguageTool (ca. 240 MB) installiert.
 
 **Einstellungen ändern:** Tray-Symbol (Doppelklick) oder Startmenü → «Rechtschreibung - Einstellungen».
@@ -100,7 +98,7 @@ Der Code steht unter der [MIT-Lizenz](LICENSE): Alle dürfen ihn frei verwenden,
 
 # Für Entwickler und KI-Assistenten
 
-Version 2 ist ein Neuaufbau in **Python 3.12 + PySide6 (Qt)**. Version 1 (AutoHotkey) liegt im Git-Verlauf (Tag `v1.1`) und war die fachliche Vorlage.
+Version 2 ist ein Neuaufbau in **Python 3.12 + PySide6 (Qt)**. Version 1 (AutoHotkey) liegt im Git-Verlauf (Tag `v1.1`) und war die fachliche Vorlage. Die Brücke von v1 zu v2 (`legacy/Rechtschreibung.ahk`) wurde nach v2.1.2 entfernt, es laufen keine v1-Geräte mehr.
 
 ## Entwickeln und starten
 ```powershell
@@ -139,7 +137,6 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 | Repository | `Einrichten.ps1`, `Einrichten.sh` | Neuinstallation Windows bzw. macOS (lädt vom neusten oder einem genannten Release) |
 | Repository | `LanguageTool-Installieren.ps1`, `LanguageTool-Installieren.command` | installiert Java 17 und LanguageTool, wird in die Anwendung eingebaut |
 | `docs/` | `macOS-Test.md` | Testanleitung für einen Mac: Installation, Berechtigung, Testliste, Protokoll, Entfernen |
-| `legacy/` | `Rechtschreibung.ahk` | **Brücke von v1 zu v2**, siehe unten. Ordner löschen, sobald keine v1-Geräte mehr laufen |
 | `%LOCALAPPDATA%\Programs\Rechtschreibung\` | `Rechtschreibung.exe` | installierte Anwendung. `settings.ini` dort stammt von v1 und wird beim ersten Start übernommen |
 | `%APPDATA%\saaeeem-rechtschreibung\` | `settings.json`, `log.txt` | Einstellungen **pro PC** und Protokoll (ohne Textinhalte). **Nie ins Repository** |
 | `%LOCALAPPDATA%\Programs\LanguageTool\` | `languagetool-server.jar`, `java.txt` | lokaler LanguageTool-Server, `java.txt` = Pfad zu Java 17+ |
@@ -179,18 +176,13 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 ## Update, Build und Veröffentlichung
 - **Manifest `update.json`:** Die **einzige** Datei, von der installierte Versionen abhängen (`releases/latest/download/update.json`). Inhalt: `{"version": "v2.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": "…"}, "macos": {"file": "Rechtschreibung-macos.zip", "sha256": "…"}}}`. Dateinamen, Paketierung oder neue Plattformen (`linux`) können sich ändern, ohne dass installierte Geräte keine Updates mehr finden. Nur Aufbau und Name von `update.json` nie ändern.
 - **Update:** Nur die installierte Anwendung (Windows `%LOCALAPPDATA%\Programs\Rechtschreibung\Rechtschreibung.exe`, macOS `~/Applications/Rechtschreibung.app`) liest 20 s nach dem Start `update.json`. Ist die Version neuer als `APP_VERSION`, wird die Datei für das eigene System geladen und die **SHA-256-Prüfsumme** kontrolliert. Windows: laufende .exe in `Rechtschreibung.old.exe` umbenennen, neue an ihren Platz. macOS: Zip mit `ditto` entpacken, laufendes Paket in `Rechtschreibung.old.app` umbenennen, neues an seinen Platz. Danach Neustart. Offline oder bei Fehlern passiert still nichts.
-- **Build:** GitHub Actions baut bei jedem Push auf `main` oder einen Arbeitszweig `dev-*` auf Windows und macOS (Apple Silicon), führt auf beiden die Tests und den Selbsttest der gebauten Anwendung aus (Artefakte beim Lauf, `Rechtschreibung-release` enthält alle Release-Dateien). Bei einem Tag `v*` entsteht ein **Release-Entwurf**. **Alle Release-Dateien erzeugt der Build** (`update.json` samt Prüfsummen, `Rechtschreibung.exe`, `Rechtschreibung-macos.zip`, `Einrichten.ps1`, `Einrichten.sh`, `LanguageTool-Installieren.ps1`, `LanguageTool-Installieren.command` und, solange `legacy/` existiert, die Brücke). Von Hand wird nichts angehängt. Der Tag muss zu `APP_VERSION` passen.
+- **Build:** GitHub Actions baut bei jedem Push auf `main` oder einen Arbeitszweig `dev-*` auf Windows und macOS (Apple Silicon), führt auf beiden die Tests und den Selbsttest der gebauten Anwendung aus (Artefakte beim Lauf, `Rechtschreibung-release` enthält alle Release-Dateien). Bei einem Tag `v*` entsteht ein **Release-Entwurf**. **Alle Release-Dateien erzeugt der Build** (`update.json` samt Prüfsummen, `Rechtschreibung.exe`, `Rechtschreibung-macos.zip`, `Einrichten.ps1`, `Einrichten.sh`, `LanguageTool-Installieren.ps1`, `LanguageTool-Installieren.command`). Von Hand wird nichts angehängt. Der Tag muss zu `APP_VERSION` passen.
 - **Zweige:** `main` ist der aktuelle Stand. Grössere Arbeiten in einem Zweig `dev-<Version>` (z. B. `dev-2.2`), danach nach `main` übernehmen. Zweige nie wie einen Tag nennen (`v2.1`), sonst ist der Name für git mehrdeutig.
 - **Versionsschema:** Name `saaeeem-rechtschreibung_v<Haupt>.<Neben>-<Jahr>`, Tag `v<Haupt>.<Neben>`, für kleine Korrekturen auch `v<Haupt>.<Neben>.<Fix>` (z. B. `v2.1.1`). `APP_VERSION` (und bei Jahreswechsel `APP_YEAR`) in `src/rechtschreibung/__init__.py` **vor jedem Release erhöhen**.
 - **Veröffentlichen:** `APP_VERSION` erhöhen, pushen, Tag setzen, den Entwurf auf GitHub prüfen und **Publish release**. Ein Push allein verteilt nichts.
 - **Rückgängig machen:** ein neues Release mit höherer Nummer und dem alten Stand veröffentlichen.
 - **Vorabversion testen:** Ein als *Pre-release* veröffentlichtes Release zählt nicht als «latest». Installierte Geräte aktualisieren sich darauf nicht, installieren lässt es sich aber gezielt: `curl -fsSL …/releases/download/v2.1/Einrichten.sh | bash -s v2.1`.
 - **Signieren und Notarisieren (macOS, nicht eingerichtet):** Ohne Apple-Zertifikat ist die App nur ad hoc signiert. Folgen: Gatekeeper warnt beim Öffnen eines Browser-Downloads, und nach jedem Update muss Bedienungshilfen evtl. neu erteilt werden. Abhilfe: Apple Developer Program (ca. 99 USD pro Jahr), Zertifikat «Developer ID Application» und App-spezifisches Passwort als GitHub-Secrets, im Workflow `codesign --options runtime` + `xcrun notarytool submit --wait` + `stapler`. Aufwand ca. ein halber Tag. Danach keine Gatekeeper-Warnung, und die Berechtigung bleibt bei Updates erhalten.
-
-## Brücke von v1 zu v2 (`Rechtschreibung.ahk`)
-Installierte v1-Geräte laden beim Start die neuste `Rechtschreibung.ahk` aus den Releases. Ab v2.0 ist das die Brücke (`legacy/Rechtschreibung.ahk`): Sie liest `update.json`, lädt die dort genannte Windows-Datei in denselben Ordner, stellt Autostart und Startmenü um, startet v2 und löscht sich selbst. Ohne Internet versucht sie es alle 5 Minuten. v2 übernimmt beim ersten Start die Einstellungen aus `settings.ini`.
-- Der Build hängt die Brücke automatisch an jedes Release, solange `legacy/` existiert. Sind alle v1-Geräte umgestellt (Tray-Tooltip zeigt v2), den Ordner `legacy/` löschen.
-- Prüfen: `AutoHotkey64.exe /ErrorStdOut /validate legacy\Rechtschreibung.ahk` (0 = ok). v1 installiert keine Datei, die diese Prüfung nicht besteht.
 
 ## Bei Änderungen beachten
 1. **Keine Tests, die per Tastendruck in fremde Fenster schreiben.** Ein solcher Test hat einmal in ein falsches Fenster geschrieben.
