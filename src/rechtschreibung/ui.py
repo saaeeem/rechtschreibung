@@ -62,15 +62,25 @@ def system_accent(default: str = "#4C8DFF") -> str:
 ACCENT = "#3A86FF"
 
 
-def _check_svg() -> str:
-    """Haekchen-Grafik fuer die Checkboxen (Qt-Stylesheets brauchen eine Datei)."""
+def _check_png() -> str:
+    """Haekchen-Grafik fuer die Checkboxen (Qt-Stylesheets brauchen eine Datei).
+    PNG statt SVG: In der gebauten .exe fehlt das SVG-Modul von Qt, das Haekchen war dort unsichtbar.
+    check@2x.png verwendet Qt automatisch bei hoher Bildschirmaufloesung."""
+    from PySide6.QtCore import QPointF
+    from PySide6.QtGui import QPen
     from .config import CONFIG_DIR
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    f = CONFIG_DIR / "check.svg"
-    f.write_text('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" '
-                 'fill="none" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-                 encoding="utf-8")
-    return f.as_posix()
+    for name, scale in (("check.png", 1), ("check@2x.png", 2)):
+        pm = QPixmap(16 * scale, 16 * scale)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor("white"), 2 * scale, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.scale(scale, scale)
+        p.drawPolyline([QPointF(3.5, 8.5), QPointF(6.5, 11.5), QPointF(12.5, 4.5)])
+        p.end()
+        pm.save(str(CONFIG_DIR / name), "PNG")
+    return (CONFIG_DIR / "check.png").as_posix()
 
 
 def apply_dark(app: QApplication) -> None:
@@ -103,7 +113,7 @@ def apply_dark(app: QApplication) -> None:
         QCheckBox {{ spacing: 8px; }}
         QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid #6A6A6A; background: #2B2B2B; }}
         QCheckBox::indicator:hover {{ border: 1px solid {ACCENT}; }}
-        QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; image: url({_check_svg()}); }}
+        QCheckBox::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; image: url({_check_png()}); }}
         QCheckBox::indicator:disabled {{ border: 1px solid #444; background: #252525; }}
     """)
 

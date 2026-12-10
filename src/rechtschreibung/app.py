@@ -206,6 +206,9 @@ class App(QObject):
         log(f"Neustart nach Update auf {tag}")
         self.hotkeys.unregister_all()
         self._lock.unlock()
+        # Neue Version als eigenstaendigen Prozess starten: ohne diese Variable uebernimmt sie den entpackten
+        # Temp-Ordner (_MEI...) der alten, und beim Beenden erscheint "Failed to remove temporary directory".
+        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
         QProcess.startDetached(str(own_exe()), ["--updated"])
         self.qapp.quit()
 
