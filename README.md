@@ -6,27 +6,28 @@ Markierten Text in jedem Programm per Tastenkombination korrigieren und an gleic
 
 ## Installation Windows
 
-**PowerShell** öffnen (ohne Administratorrechte).
-
-**Ohne Claude** (nur LanguageTool, kein Claude-Abo nötig): zuerst diese Zeile ausführen, dann im **selben Fenster** den Installationsbefehl unten. Wer Claude möchte oder vom Skript gefragt werden will, überspringt diesen Schritt.
-
-```powershell
-$env:RS_NO_CLAUDE = '1'
-```
-
-Installieren:
+**PowerShell** öffnen (ohne Administratorrechte) und ausführen:
 
 ```powershell
 irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
 ```
 
-Ohne die erste Zeile fragt das Skript, ob Claude Code installiert werden soll (**optional**, braucht ein Claude-Abo), und bei installiertem Claude nach der Anmeldung. Danach legt es `Rechtschreibung.exe` lokal ab und startet sie mit dem Einstellungsfenster. Autostart und Startmenü-Eintrag richtet die Anwendung selbst ein. Ist Claude Code nicht installiert, schlägt das Einstellungsfenster beim ersten Start LanguageTool vor. Wird Claude später angehakt, ohne installiert zu sein, erklärt die Anwendung, wie man es nachinstalliert.
+Das Skript lädt `Rechtschreibung.exe` (Prüfsumme wird kontrolliert), legt sie lokal ab und öffnet das Fenster **«Einrichten»** (ab v2.1.3). Dort wählt man mit Häkchen aus, was eingerichtet wird. Bereits Installiertes wird erkannt und angezeigt (z. B. «Claude Code vorhanden, nicht angemeldet»):
 
-**LanguageTool** ist standardmässig aus. Wer es möchte, setzt im Einstellungsfenster den Haken «LanguageTool verwenden». Dann werden Java 17 (Administrator-Abfrage) und LanguageTool (ca. 240 MB) installiert.
+| Auswahl | Hinweis |
+|---|---|
+| **Claude Code CLI** | beste Korrektur, braucht ein eigenes Claude-Abo (Pro/Max/Team), der Text geht an Anthropic. Nach der Installation öffnet sich die Anmeldung im Browser |
+| **LanguageTool** | gratis, der Text bleibt auf dem PC. Lädt Java 17 (nur falls keines vorhanden, ohne Administratorrechte) und LanguageTool, zusammen ca. 300 MB |
+| **Autostart**, **Startmenü-Eintrag** | «Mit Windows starten» und «Rechtschreibung - Einstellungen» im Startmenü |
+| **Sprache der Oberfläche**, **Korrektursprache** | |
+
+Mindestens Claude oder LanguageTool muss gewählt sein. Der Fortschritt (Download, Installation, Anmeldung) ist im Fenster sichtbar, am Schluss folgt eine Zusammenfassung, danach das Einstellungsfenster für die Tastenkombinationen. Mit `$env:RS_NO_CLAUDE = '1'` vor dem Befehl (im selben Fenster) ist Claude nicht vorausgewählt.
+
+**Später nachinstallieren oder entfernen:** Tray-Symbol → **«Komponenten verwalten …»** (auch im Einstellungsfenster über «Komponenten …»).
 
 **Einstellungen ändern:** Tray-Symbol (Doppelklick) oder Startmenü → «Rechtschreibung - Einstellungen».
 
-**Deinstallieren:** Tray-Symbol → Beenden, dann `%LOCALAPPDATA%\Programs\Rechtschreibung`, `%APPDATA%\saaeeem-rechtschreibung` und die Verknüpfungen «Rechtschreibung» im Autostart (`shell:startup`) und im Startmenü löschen. Optional `%LOCALAPPDATA%\Programs\LanguageTool`.
+**Deinstallieren:** Tray-Symbol → Beenden, dann `%LOCALAPPDATA%\Programs\Rechtschreibung`, `%APPDATA%\saaeeem-rechtschreibung` und die Verknüpfungen «Rechtschreibung» im Autostart (`shell:startup`) und im Startmenü löschen. Optional `%LOCALAPPDATA%\Programs\LanguageTool` (samt der dafür geladenen Java-Laufzeit).
 
 ## Installation macOS (Apple Silicon, ab v2.1)
 
@@ -38,13 +39,14 @@ Im **Terminal** (ohne Administratorrechte) ausführen:
 curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.sh | bash
 ```
 
-Das Skript fragt, ob es Claude Code installieren und die Anmeldung öffnen soll (ohne Claude: `... | RS_NO_CLAUDE=1 bash`), legt `Rechtschreibung.app` in `~/Applications` ab und startet sie mit dem Einstellungsfenster. Den Autostart (LaunchAgent) richtet die Anwendung selbst ein.
+Das Skript legt `Rechtschreibung.app` in `~/Applications` ab und öffnet das Fenster **«Einrichten»**, gleich wie unter Windows (Claude Code CLI, LanguageTool, Beim Anmelden starten, Sprachen; kein Startmenü). Claude nicht vorauswählen: `... | RS_NO_CLAUDE=1 bash`. Später: Menüleiste «R» → «Komponenten verwalten …».
 
 - **Berechtigung:** Beim ersten Start fragt macOS nach **Bedienungshilfen**. Sie ist nötig, damit die App Cmd+C und Cmd+V senden kann: **Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen → Rechtschreibung** einschalten, danach die App einmal neu starten. Die Tastenkombinationen selbst brauchen keine Berechtigung (keine «Eingabeüberwachung»).
 - **Gatekeeper:** Die App ist nicht von Apple signiert. Über `curl` installiert (wie oben) erscheint keine Warnung. Wurde das Zip über den Browser geladen: beim ersten Öffnen die Meldung schliessen, dann **Systemeinstellungen → Datenschutz & Sicherheit → «Trotzdem öffnen»**. Oder im Terminal: `xattr -dr com.apple.quarantine ~/Applications/Rechtschreibung.app`.
 - **Nach einem Update** muss die Berechtigung Bedienungshilfen evtl. neu erteilt werden, weil macOS eine nicht signierte App nach dem Austausch nicht wiedererkennt (Eintrag in der Liste mit **–** entfernen und neu hinzufügen).
 - **Word und Outlook für Mac:** in v2.1 über die Zwischenablage wie alle anderen Programme. Formatierung innerhalb des markierten Textes kann dort verloren gehen.
-- **LanguageTool:** Haken «LanguageTool verwenden» setzen. Ein Terminal lädt Java 17 (Eclipse Temurin) und LanguageTool nach `~/Library/Application Support/saaeeem-rechtschreibung/LanguageTool`, ohne Administratorrechte und ohne systemweites Java.
+- **LanguageTool:** im Fenster «Einrichten» anhaken. Java 17 (Eclipse Temurin, falls keines vorhanden) und LanguageTool werden nach `~/Library/Application Support/saaeeem-rechtschreibung/LanguageTool` geladen, ohne Administratorrechte und ohne systemweites Java.
+- **Anmeldung bei Claude:** öffnet sich in einem Terminal-Fenster (bzw. im Browser). Der Assistent wartet, bis sie erkannt wird, oder man überspringt sie.
 - **Einstellungen ändern:** Symbol «R» in der Menüleiste → «Einstellungen …».
 - **Deinstallieren:** Menüleiste → Beenden, dann im Terminal:
   ```bash
@@ -71,6 +73,7 @@ Im Einstellungsfenster wählbar:
 - **Claude und LanguageTool** einzeln ein- oder ausschalten, je mit eigener Tastenkombination
 - **Einblendungen** einzeln ausschalten: Meldungen unten rechts (Ergebnis und Fehlermeldungen) und Hinweise neben dem Text
 - **Mit Windows starten** bzw. **Beim Anmelden starten** (macOS)
+- **Komponenten …**: öffnet den Assistenten «Einrichten» (Claude Code und LanguageTool nachinstallieren, LanguageTool entfernen, Startmenü-Eintrag)
 - Alle Fenster im **Darkmode**
 
 Versionen heissen `saaeeem-rechtschreibung_v<Nummer>-<Jahr>`, z. B. `saaeeem-rechtschreibung_v2.0-2026`. Die installierte Version steht im Einstellungsfenster und im Tooltip des Tray-Symbols. Updates kommen automatisch beim Start.
@@ -127,6 +130,7 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 | | `languagetool.py` | lokaler LanguageTool-Server (starten, aufwärmen, stoppen), Filter, Anwenden der Korrekturen |
 | | `htmlclip.py` | HTML aus der Zwischenablage lesen und für das Einfügen aufbereiten |
 | | `textdiff.py` | Unterschiede auf Wortebene (Word: nur geänderte Wörter ersetzen) |
+| | `wizard.py` | **Einrichtungsassistent** (ab v2.1.3): Auswahl, Erkennen des Vorhandenen, Installation von Claude Code und LanguageTool im Hintergrund-Thread mit Fortschritt, Zusammenfassung. Siehe «Einrichten» unten |
 | | `sysplat.py` | **Plattformwahl**: lädt `platform_win` oder `platform_mac`. Alle anderen Module importieren nur diesen (`from .sysplat import plat`). `REQUIRED` listet die Namen, die jeder Sonderteil haben muss |
 | | `platform_win.py` | **Windows-Sonderteil**: RegisterHotKey, Tasten senden, aktives Programm, Word/Outlook (COM), Java-Prozesse, Verknüpfungen |
 | | `platform_mac.py` | **macOS-Sonderteil**: Carbon RegisterEventHotKey, Cmd+C/V (Quartz), aktives Programm/Fenster, Bedienungshilfen, Java-Prozesse, LaunchAgent |
@@ -134,12 +138,12 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 | `src/run.py` | | Startpunkt für den Build |
 | `tests/` | `test_logic.py` | Tests der reinen Logik (laufen auf Windows und macOS) |
 | Repository | `build.ps1`, `build_mac.sh`, `.github/workflows/build.yml` | Build der .exe bzw. .app (lokal und GitHub Actions) |
-| Repository | `Einrichten.ps1`, `Einrichten.sh` | Neuinstallation Windows bzw. macOS (lädt vom neusten oder einem genannten Release) |
-| Repository | `LanguageTool-Installieren.ps1`, `LanguageTool-Installieren.command` | installiert Java 17 und LanguageTool, wird in die Anwendung eingebaut |
+| Repository | `Einrichten.ps1`, `Einrichten.sh` | Neuinstallation Windows bzw. macOS: lädt nur die Anwendung (vom neusten oder einem genannten Release, `RS_TAG` bzw. Argument) und startet sie mit `--setup` |
+| Repository | `LanguageTool-Installieren.ps1`, `LanguageTool-Installieren.command` | Installation von LanguageTool **von Hand** (gleiches Ergebnis wie der Assistent). Ab v2.1.3 nicht mehr in die Anwendung eingebaut, nur noch im Release |
 | `docs/` | `macOS-Test.md` | Testanleitung für einen Mac: Installation, Berechtigung, Testliste, Protokoll, Entfernen |
 | `%LOCALAPPDATA%\Programs\Rechtschreibung\` | `Rechtschreibung.exe` | installierte Anwendung. `settings.ini` dort stammt von v1 und wird beim ersten Start übernommen |
 | `%APPDATA%\saaeeem-rechtschreibung\` | `settings.json`, `log.txt` | Einstellungen **pro PC** und Protokoll (ohne Textinhalte). **Nie ins Repository** |
-| `%LOCALAPPDATA%\Programs\LanguageTool\` | `languagetool-server.jar`, `java.txt` | lokaler LanguageTool-Server, `java.txt` = Pfad zu Java 17+ |
+| `%LOCALAPPDATA%\Programs\LanguageTool\` | `languagetool-server.jar`, `java.txt`, `jre\` | lokaler LanguageTool-Server, `java.txt` = Pfad zu Java 17+, `jre\` = Temurin JRE 17, falls der Assistent eine laden musste |
 | Autostart / Startmenü | `Rechtschreibung.lnk`, `Rechtschreibung - Einstellungen.lnk` | von der Anwendung selbst gesetzt (nur die installierte .exe) |
 | macOS `~/Applications/` | `Rechtschreibung.app` | installierte Anwendung |
 | macOS `~/Library/Application Support/saaeeem-rechtschreibung/` | `settings.json`, `log.txt`, `LanguageTool/` | Einstellungen, Protokoll, LanguageTool samt Java (`LanguageTool/jre`) |
@@ -156,6 +160,16 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
   - HTML der Zwischenablage hat auf dem Mac keine `StartFragment`-Marken: verwendet wird der Inhalt von `<body>` (`htmlclip.fragment_any`).
   - Word/Outlook für Mac: in v2.1 über die Zwischenablage. AppleScript für Word könnte Absätze direkt ersetzen, ist aber ohne Testgerät nicht zuverlässig umsetzbar, und das neue Outlook für Mac lässt sich beim Verfassen kaum per Skript steuern.
   - Menüleisten-App ohne Dock-Symbol (`LSUIElement` in `build_mac.sh`). Kein Startmenü-Eintrag.
+
+## Einrichten (Assistent, ab v2.1.3)
+- **Aufruf:** `Rechtschreibung --setup` (von `Einrichten.ps1/.sh`), beim ersten Start ohne `settings.json` und über das Tray-Menü «Komponenten verwalten …» bzw. den Knopf «Komponenten …» im Einstellungsfenster. Der Assistent läuft im selben Prozess wie die App (Sperrdatei `app.lock`): Ein zweiter Start mit `--setup` bei laufender App tut nichts, darum beenden die Einrichtungsskripte die laufende Version zuerst.
+- **Seiten:** Auswahl (mit Zustand von Claude und LanguageTool, geprüft im Hintergrund) → Fortschritt (Schritte, Balken, Protokoll) → Zusammenfassung. Nach dem ersten Einrichten öffnet sich das Einstellungsfenster für die Tastenkombinationen. Die Sprache der Oberfläche wechselt im Assistenten sofort.
+- **Schritte** (`wizard.plan_steps`, nur was fehlt): `claude_install` (offizielles `install.ps1` bzw. `install.sh` als Unterprozess ohne Fenster, Ausgabe im Protokoll; danach Benutzer-PATH ergänzen, nur Windows), `claude_login` (`claude auth login` sichtbar über `plat.run_in_terminal`, der Assistent fragt alle 3 s `claude auth status` ab, höchstens 10 min, überspringbar), `lt_install` (vorhandenes Java 17+ verwenden, sonst Temurin JRE 17 über die Adoptium-API nach `LanguageTool/jre`, dann `LanguageTool-stable.zip`, beides mit Fortschritt, dann `java.txt`), `lt_remove` (Server stoppen, `LanguageTool`-Ordner löschen), `apply` (Einstellungen speichern, Autostart/Startmenü).
+- **Claude Code wird nie deinstalliert** (die CLI wird oft auch anderweitig genutzt). Abwählen heisst nur «nicht verwenden».
+- Eine Engine wird nur aktiv, wenn sie nach der Installation auch bereit ist (`wizard.apply_choice`). Das Einstellungsfenster installiert nichts mehr selbst, sondern bietet den Assistenten an.
+- **Windows:** Java nicht mehr über `winget` (Administrator-Abfrage), sondern wie auf dem Mac ohne Administratorrechte. Ein früher über `winget` installiertes Microsoft OpenJDK 17 wird weiter verwendet.
+- **macOS:** gleicher Assistent, ohne Startmenü-Häkchen, mit Hinweis auf «Bedienungshilfen» in der Zusammenfassung. `open` gibt `RS_NO_CLAUDE` nur mit `--env` weiter (macOS 13+).
+- **Abbrechen** beendet den laufenden Unterprozess bzw. Download, bereits Erledigtes bleibt.
 
 ## Ablauf der Korrektur
 1. **Tastenkombination** (Windows `RegisterHotKey`, macOS `RegisterEventHotKey`, bei «belegt» alle 5 s neuer Versuch) → `App.on_hotkey`. Läuft schon eine Korrektur, wird der Aufruf ignoriert.

@@ -70,6 +70,7 @@ class App(QObject):
         super().__init__()
         self.qapp = qapp
         self.settings, is_new = config.load()
+        self.is_new = is_new
         if is_new:   # Erster Start ohne Claude Code: LanguageTool vorschlagen statt Claude
             config.first_run_defaults(self.settings, claude_installed=bool(find_claude()))
         set_lang(self.settings.ui_lang)
@@ -98,7 +99,10 @@ class App(QObject):
             QTimer.singleShot(UPDATE_DELAY_MS, self._check_update)
         if "--updated" in sys.argv:
             self.notify(tr("updOk", APP_NAME))
-        if is_new or "/einstellungen" in sys.argv or "--settings" in sys.argv:
+        # Einrichten (Einrichten.ps1/.sh) und erster Start: Assistent, sonst auf Wunsch die Einstellungen
+        if is_new or "--setup" in sys.argv:
+            QTimer.singleShot(300, lambda: self.show_setup(first=True))
+        elif "/einstellungen" in sys.argv or "--settings" in sys.argv:
             QTimer.singleShot(300, self.show_settings)
         if plat.missing_permissions():   # macOS: Bedienungshilfen fuer Cmd+C/V
             log(f"Berechtigung fehlt: {plat.missing_permissions()}")
@@ -115,6 +119,7 @@ class App(QObject):
     def _build_menu(self):
         m = QMenu()
         m.addAction(tr("menuSettings"), self.show_settings)
+        m.addAction(tr("menuComponents"), self.show_setup)
         m.addSeparator()
         m.addAction(tr("menuExit"), self.qapp.quit)
         self._menu = m
@@ -153,7 +158,7 @@ class App(QObject):
         """Autostart und Startmenue-Eintrag (ersetzt die Verknuepfungen von v1)."""
         try:
             plat.set_autostart(self.settings.autostart, own_exe())
-            plat.ensure_start_menu(own_exe())
+            plat.ensure_start_menu(own_exe(), self.settings.start_menu)
         except Exception as e:
             log(f"Autostart/Startmenue: {e}")
 
@@ -173,7 +178,10 @@ class App(QObject):
         if getattr(self, "_dlg", None) and self._dlg.isVisible():
             self._dlg.activateWindow()
             return
-        self._dlg = SettingsDialog(self.settings)
+        if getattr(self, "_wiz", None) and self._wiz.isVisible():
+            self._wiz.activateWindow()
+            return
+        self._dlg = SettingsDialog(self.settings, open_setup=self.show_setup)
         plat.activate_app()   # macOS: Fenster sonst hinter anderen Programmen
         if self._dlg.exec():
             self.apply_settings()
@@ -181,6 +189,29 @@ class App(QObject):
             self.notify(f"Claude: {hk_label(s.hk_claude) if s.claude_active else tr('notUsed')}\n"
                         f"LanguageTool: {hk_label(s.hk_lt) if s.lt_active else tr('notUsed')}\n"
                         f"{tr('language')}: {lang_name(s.corr_lang, s.ui_lang)}", tr("saved"))
+
+    def show_setup(self, first: bool = False):
+        """Einrichtungsassistent: Komponenten installieren/entfernen, Sprachen, Autostart, Startmenue.
+        first=True (nach Einrichten.ps1/.sh oder beim ersten Start): danach das Einstellungsfenster
+        fuer die Tastenkombinationen oeffnen."""
+        from .wizard import SetupWizard
+        if getattr(self, "_wiz", None) and self._wiz.isVisible():
+            self._wiz.activateWindow()
+            return
+        if getattr(self, "_dlg", None) and self._dlg.isVisible():
+            self._dlg.reject()
+        self._wiz = SetupWizard(self.settings, first=first)
+        plat.activate_app()
+        ok = self._wiz.exec()
+        log(f"Einrichten: {'fertig' if ok else 'abgebrochen'} "
+            + ", ".join(f"{r.step}={r.status}" for r in self._wiz.results))
+        if ok:
+            self.is_new = False
+            self.apply_settings()
+            if first and (self.settings.claude_active or self.settings.lt_active):
+                QTimer.singleShot(300, self.show_settings)
+        else:
+            set_lang(self.settings.ui_lang)   # Sprache im Assistenten nur angesehen, nicht gespeichert
 
     # ---------- Update ----------
     def _check_update(self):
@@ -418,7 +449,8 @@ class App(QObject):
 def selftest() -> int:
     """--selftest: Plattformteil laden und pruefen, ohne Fenster und ohne Tastendruck (Pruefung im Build)."""
     try:
-        print(f"{APP_NAME} selftest: {plat.selftest()}", flush=True)
+        from . import wizard
+        print(f"{APP_NAME} selftest: {plat.selftest() | wizard.selftest()}", flush=True)
         return 0
     except Exception as e:
         print(f"{APP_NAME} selftest FEHLER: {e!r}", flush=True)

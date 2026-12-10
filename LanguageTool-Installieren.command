@@ -1,7 +1,8 @@
 #!/bin/bash
 # Installiert LanguageTool lokal auf dem Mac (Java 17 + LanguageTool-Server), ohne Administratorrechte.
-# Wird vom Einstellungsfenster im Terminal gestartet, wenn "LanguageTool verwenden" angehakt wird.
-# Manuell:  bash LanguageTool-Installieren.command
+# Ab v2.1.3 installiert normalerweise der Einrichtungsassistent der Anwendung (Menueleiste "R" ->
+# "Komponenten verwalten ..."). Dieses Skript ist der Weg von Hand, mit demselben Ergebnis:
+#   bash LanguageTool-Installieren.command
 # Alles landet in ~/Library/Application Support/saaeeem-rechtschreibung/LanguageTool
 # (Entfernen: diesen Ordner loeschen). Java wird nur dort abgelegt, nicht systemweit installiert.
 set -euo pipefail

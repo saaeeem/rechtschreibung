@@ -12,7 +12,7 @@ from rechtschreibung import correct, htmlclip, updater  # noqa: E402
 from rechtschreibung import languagetool as lt  # noqa: E402
 from rechtschreibung.claude import ClaudeError, extract_result  # noqa: E402
 from rechtschreibung.config import Settings, ahk_to_qt, default_hotkeys, first_run_defaults  # noqa: E402
-from rechtschreibung import claude, i18n, paths, platform_mac, sysplat  # noqa: E402
+from rechtschreibung import claude, i18n, paths, platform_mac, sysplat, wizard  # noqa: E402
 
 
 def lt_match(offset, length, rep, cat="TYPOS", issue="misspelling"):
@@ -274,6 +274,123 @@ class Platforms(unittest.TestCase):
         self.assertEqual(htmlclip.fragment_any(mac, markers=True), "")   # Windows unveraendert: ohne Marken leer
         win = "<html><body><!--StartFragment--><i>a</i><!--EndFragment--></body></html>"
         self.assertEqual(htmlclip.fragment_any(win, markers=False), "<i>a</i>")
+
+
+class Wizard(unittest.TestCase):
+    """Einrichtungsassistent (v2.1.3): Auswahl, Schrittplanung, Auswertungen. Ohne Fenster und Netzwerk."""
+
+    def test_validate(self):
+        self.assertEqual(wizard.validate(wizard.Choice(claude=False, lt=False)), "wizNeedOne")
+        self.assertEqual(wizard.validate(wizard.Choice(claude=True, lt=False)), "")
+        self.assertEqual(wizard.validate(wizard.Choice(claude=False, lt=True)), "")
+
+    def test_plan_fresh_device(self):
+        c, st = wizard.Choice(claude=True, lt=True), wizard.State()
+        self.assertEqual(wizard.plan_steps(c, st), ["claude_install", "claude_login", "lt_install", "apply"])
+
+    def test_plan_skips_what_exists(self):
+        st = wizard.State(claude_path="/x/claude", logged_in=True, lt_installed=True)
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=True), st), ["apply"])
+        st.logged_in = False
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=False), st), ["claude_login", "apply"])
+        st.logged_in = None   # unbekannt -> Anmeldung pruefen (der Schritt erkennt eine bestehende Anmeldung)
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=False), st), ["claude_login", "apply"])
+
+    def test_plan_without_claude_never_touches_claude(self):
+        steps = wizard.plan_steps(wizard.Choice(claude=False, lt=True), wizard.State())
+        self.assertEqual(steps, ["lt_install", "apply"])
+
+    def test_plan_remove_lt(self):
+        st = wizard.State(claude_path="c", logged_in=True, lt_installed=True)
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=False, remove_lt=True), st),
+                         ["lt_remove", "apply"])
+        # Entfernen nur, wenn LanguageTool abgewaehlt und installiert ist
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=True, remove_lt=True), st), ["apply"])
+        st.lt_installed = False
+        self.assertEqual(wizard.plan_steps(wizard.Choice(claude=True, lt=False, remove_lt=True), st), ["apply"])
+
+    def test_auth_status(self):
+        self.assertTrue(wizard.parse_auth_status('{"loggedIn": true, "authMethod": "claude.ai"}'))
+        self.assertFalse(wizard.parse_auth_status('{"loggedIn": false}'))
+        self.assertTrue(wizard.parse_auth_status('Info\n{"loggedIn":true}\n'))
+        self.assertFalse(wizard.parse_auth_status("Not logged in. Run claude auth login"))
+        self.assertIsNone(wizard.parse_auth_status(""))
+        self.assertIsNone(wizard.parse_auth_status("error: unknown command"))
+
+    def test_java_major(self):
+        self.assertEqual(wizard.java_major('openjdk version "17.0.9" 2023-10-17'), 17)
+        self.assertEqual(wizard.java_major('openjdk version "21" 2023-09-19'), 21)
+        self.assertEqual(wizard.java_major('java version "1.8.0_391"'), 8)
+        self.assertEqual(wizard.java_major("command not found"), 0)
+
+    def test_jre_url(self):
+        self.assertTrue(wizard.jre_url("windows", "AMD64").endswith("/17/ga/windows/x64/jre/hotspot/normal/eclipse"))
+        self.assertIn("/mac/aarch64/", wizard.jre_url("macos", "arm64"))
+        self.assertIn("/windows/aarch64/", wizard.jre_url("windows", "ARM64"))
+
+    def test_java_in(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            jre = Path(d)
+            self.assertIsNone(wizard.java_in(jre, "windows"))
+            w = jre / "jdk-17.0.9+9-jre" / "bin" / "javaw.exe"
+            w.parent.mkdir(parents=True)
+            w.write_bytes(b"")
+            self.assertEqual(wizard.java_in(jre, "windows"), w)
+            m = jre / "jdk-17.0.9+9-jre" / "Contents" / "Home" / "bin" / "java"
+            m.parent.mkdir(parents=True)
+            m.write_bytes(b"")
+            self.assertEqual(wizard.java_in(jre, "macos"), m)
+            self.assertIsNone(wizard.java_in(jre / "fehlt", "macos"))
+
+    def test_first_choice(self):
+        s = Settings()
+        c = wizard.first_choice(s, True, wizard.State(), env={})
+        self.assertTrue(c.claude)
+        self.assertFalse(c.lt)
+        c = wizard.first_choice(s, True, wizard.State(), env={"RS_NO_CLAUDE": "1"})
+        self.assertFalse(c.claude)
+        self.assertTrue(c.lt)   # ohne Claude: LanguageTool vorschlagen
+        s.claude_active, s.lt_active = False, True
+        c = wizard.first_choice(s, False, wizard.State(), env={})   # spaeter: gespeicherte Einstellungen
+        self.assertFalse(c.claude)
+        self.assertTrue(c.lt)
+
+    def test_apply_choice(self):
+        s = Settings(hk_lt="")
+        c = wizard.Choice(claude=True, lt=True, autostart=False, start_menu=False, ui_lang="de", corr_lang="de-CH")
+        wizard.apply_choice(s, c, claude_ready=False, lt_ready=True)
+        self.assertFalse(s.claude_active)        # Installation fehlgeschlagen -> nicht aktiv
+        self.assertTrue(s.lt_active)
+        self.assertTrue(s.hk_lt)                 # leere Taste -> Standardtaste
+        self.assertEqual((s.ui_lang, s.corr_lang, s.autostart, s.start_menu), ("de", "de-CH", False, False))
+
+    def test_steps_have_texts(self):
+        for step in wizard.STEPS:
+            self.assertIn(wizard.STEP_TEXT[step], i18n.TEXTS)
+            self.assertTrue(hasattr(wizard.Runner, "_" + step) or step == "apply", step)
+
+    def test_wizard_texts_exist(self):
+        src = (SRC / "wizard.py").read_text(encoding="utf-8") + (SRC / "ui.py").read_text(encoding="utf-8") \
+            + (SRC / "app.py").read_text(encoding="utf-8")
+        import re
+        for key in set(re.findall(r'tr\("(\w+)"', src)):
+            self.assertIn(key, i18n.TEXTS, key)
+
+    def test_settings_start_menu_default(self):
+        self.assertTrue(Settings().start_menu)
+
+    def test_mac_terminal_script(self):
+        s = platform_mac.terminal_script(["/Users/a b/.local/bin/claude", "auth", "login"])
+        self.assertEqual(s, "#!/bin/bash\n'/Users/a b/.local/bin/claude' auth login\n")
+
+    @unittest.skipUnless(sys.platform.startswith("win"), "nur Windows")
+    def test_win_path_with(self):
+        from rechtschreibung import sysplat as sp
+        pw = sp.plat
+        self.assertEqual(pw.path_with(r"C:\a;C:\b", r"C:\c"), r"C:\a;C:\b;C:\c")
+        self.assertIsNone(pw.path_with(r"C:\a;C:\Users\X\.local\bin\\", r"c:\users\x\.local\bin"))
+        self.assertEqual(pw.path_with("", r"C:\c"), r"C:\c")
 
 
 if __name__ == "__main__":

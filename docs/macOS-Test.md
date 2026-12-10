@@ -1,4 +1,4 @@
-# Rechtschreibung v2.1 auf dem Mac testen
+# Rechtschreibung v2.1.3 auf dem Mac testen
 
 Kurze Anleitung für einen einmaligen Test auf einem fremden Mac. Dauer etwa 20–30 Minuten.
 Am Ende wird alles wieder entfernt, siehe Schritt 6. Auf dem Mac bleibt nichts zurück, was nicht gewünscht ist.
@@ -21,14 +21,20 @@ Programm **Terminal** öffnen (⌘ + Leertaste, «Terminal» tippen, Enter) und 
 
 Mit Claude:
 ```bash
-curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1/Einrichten.sh | bash -s v2.1
+curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.3/Einrichten.sh | bash -s v2.1.3
 ```
-Ohne Claude (nur LanguageTool):
+Ohne Claude (im Assistenten nicht vorausgewählt):
 ```bash
-curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1/Einrichten.sh | RS_NO_CLAUDE=1 bash -s v2.1
+curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.3/Einrichten.sh | RS_NO_CLAUDE=1 bash -s v2.1.3
 ```
 
-Das Skript fragt, ob es die Claude Code CLI installieren und die Anmeldung öffnen soll, und legt die App unter `~/Applications/Rechtschreibung.app` ab. Danach öffnet sich das Einstellungsfenster.
+Das Skript legt die App unter `~/Applications/Rechtschreibung.app` ab und öffnet das Fenster **«Einrichten»** (Assistent, neu in v2.1.3):
+1. Zustand prüfen: Neben «Claude Code CLI» und «LanguageTool» steht, was schon vorhanden ist (z. B. «nicht installiert», «vorhanden, nicht angemeldet»).
+2. Auswählen: Claude und/oder LanguageTool, «Beim Anmelden starten», Sprachen. «Weiter».
+3. Fortschritt beobachten: Claude Code wird installiert, danach öffnet sich ein **Terminal-Fenster** für die Anmeldung (Browser). Der Assistent wartet, bis die Anmeldung erkannt wird («Anmeldung überspringen» ist möglich). LanguageTool lädt Java 17 und LanguageTool (ca. 300 MB) mit Fortschrittsbalken.
+4. Zusammenfassung lesen, «Rechtschreibung starten». Danach öffnet sich das Einstellungsfenster für die Tastenkombinationen.
+
+Bitte notieren, falls ein Schritt fehlschlägt (Text aus der Zusammenfassung und dem Protokollfeld).
 
 **Gatekeeper:** Bei diesem Weg mit `curl` erscheint **keine** Warnung, weil die Datei kein Quarantäne-Merkmal bekommt.
 Nur wenn die App stattdessen als Zip über den Browser geladen wurde, meldet macOS: «Rechtschreibung kann nicht geöffnet werden, da Apple nicht prüfen kann …». Dann so vorgehen:
@@ -52,7 +58,7 @@ Rechtschreibung braucht **Bedienungshilfen**, damit es Cmd+C und Cmd+V senden ka
 Im Einstellungsfenster:
 - Korrektursprache wählen, z. B. Deutsch (Schweiz).
 - Tastenkombinationen: voreingestellt sind **Control+Option+Q** (Claude) und **Control+Option+W** (LanguageTool), angezeigt als ⌃⌥Q bzw. ⌃⌥W.
-- Für LanguageTool den Haken «LanguageTool verwenden» setzen. Dann öffnet sich ein Terminal, das Java 17 und LanguageTool (ca. 300 MB) in `~/Library/Application Support/saaeeem-rechtschreibung/LanguageTool` lädt. Warten, bis «Fertig» erscheint.
+- LanguageTool wird nicht mehr hier installiert, sondern im Assistenten (Menüleiste «R» → «Komponenten verwalten …», Ziel `~/Library/Application Support/saaeeem-rechtschreibung/LanguageTool`).
 - «Speichern».
 
 ## 4. Testliste
@@ -61,8 +67,8 @@ Testtext (absichtlich mit Fehlern): `Das ist ein Tset mit einigen Feler, die kor
 
 | Nr. | Test | Erwartetes Ergebnis | OK? |
 |---|---|---|---|
-| T1 | Nach dem Start oben in der Menüleiste nachsehen | Symbol «R» (blau) ist sichtbar, kein Symbol im Dock. Klick zeigt das Menü «Einstellungen …» und «Beenden» | |
-| T2 | Maus über das Symbol halten | Tooltip mit `saaeeem-rechtschreibung_v2.1-2026` und den Tasten ⌃⌥Q / ⌃⌥W | |
+| T1 | Nach dem Start oben in der Menüleiste nachsehen | Symbol «R» (blau) ist sichtbar, kein Symbol im Dock. Klick zeigt das Menü «Einstellungen …», «Komponenten verwalten …» und «Beenden» | |
+| T2 | Maus über das Symbol halten | Tooltip mit `saaeeem-rechtschreibung_v2.1.3-2026` und den Tasten ⌃⌥Q / ⌃⌥W | |
 | T3 | **TextEdit** (Format → In reinen Text umwandeln): Testtext einfügen, alles markieren (⌘A), **⌃⌥Q** | Hinweis «Claude: korrigiere …» neben dem Mauszeiger, nach einigen Sekunden ist der Text an derselben Stelle korrigiert. Der vorherige Inhalt der Zwischenablage ist danach wieder da | |
 | T4 | Wie T3 in **Safari oder Chrome**, z. B. in einem Webmail- oder Google-Docs-Feld mit einem **fett** formatierten Wort | Text korrigiert, Fettschrift bleibt (falls nicht: notieren, ist kein Abbruchgrund) | |
 | T5 | Wie T3, aber mit **⌃⌥W** (LanguageTool) | Beim ersten Mal «LanguageTool wird gestartet …» (bis 30 s), dann korrigiert | |
@@ -74,6 +80,7 @@ Testtext (absichtlich mit Fehlern): `Das ist ein Tset mit einigen Feler, die kor
 | T11 | Einstellungen: Taste für Claude auf ⌃⌥E ändern, speichern, ⌃⌥E testen | funktioniert, ⌃⌥Q macht nichts mehr | |
 | T12 | Rechtschreibung beenden, im Terminal `ls ~/Library/LaunchAgents/ch.saaeeem.rechtschreibung.plist` | Datei existiert (Autostart beim Anmelden) | |
 | T13 | Bedienungshilfen für Rechtschreibung **ausschalten**, App neu starten, ⌃⌥Q | Hinweis, dass die Berechtigung fehlt, mit Angebot, die Einstellungen zu öffnen. Nichts wird geändert. Danach wieder einschalten | |
+| T14 | Menüleiste «R» → «Komponenten verwalten …» | Assistent zeigt den aktuellen Zustand (z. B. «vorhanden, angemeldet», «installiert»). LanguageTool abwählen, «LanguageTool von diesem Mac entfernen» anhaken, «Weiter» → Ordner `LanguageTool` ist gelöscht, ⌃⌥W ist ausgeschaltet | |
 
 Bitte bei jedem Fehler kurz notieren: Testnummer, Programm, was passiert ist (ggf. Bildschirmfoto mit ⌘⇧4).
 

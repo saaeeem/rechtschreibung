@@ -11,7 +11,6 @@ VERSION=$(sed -n 's/^APP_VERSION = "v\(.*\)"/\1/p' src/rechtschreibung/__init__.
 "$PY" -m PyInstaller --noconfirm --clean --windowed --onedir --name Rechtschreibung \
     --osx-bundle-identifier ch.saaeeem.rechtschreibung --target-arch arm64 \
     --paths src \
-    --add-data "LanguageTool-Installieren.command:." \
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets \
     --exclude-module PySide6.QtPdf --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick \
     --exclude-module PySide6.QtQml --exclude-module PySide6.QtMultimedia \

@@ -32,6 +32,7 @@ class Settings:
     show_tray: bool = True    # Meldung unten rechts
     show_tip: bool = True     # Hinweis neben dem Text
     autostart: bool = True    # mit dem System starten (nur die installierte Anwendung)
+    start_menu: bool = True   # Startmenue-Eintrag (nur Windows, nur die installierte Anwendung)
 
     def save(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -79,7 +80,7 @@ def _read_old_ini() -> Settings | None:
 
 def first_run_defaults(s: Settings, claude_installed: bool) -> Settings:
     """Erster Start: Ist Claude Code nicht installiert, Claude aus- und LanguageTool einschalten.
-    Beim Speichern im Einstellungsfenster wird LanguageTool dann nach Rueckfrage installiert."""
+    Ab v2.1.3 zeigt der erste Start den Einrichtungsassistenten (wizard.py), der installiert."""
     if not claude_installed:
         s.claude_active = False
         s.lt_active = True

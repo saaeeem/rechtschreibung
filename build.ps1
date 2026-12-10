@@ -8,7 +8,6 @@ $py = if (Test-Path '.venv\Scripts\python.exe') { '.venv\Scripts\python.exe' } e
 
 & $py -m PyInstaller --noconfirm --clean --onefile --windowed --name Rechtschreibung `
     --paths src `
-    --add-data "LanguageTool-Installieren.ps1;." `
     --exclude-module PySide6.QtWebEngineCore --exclude-module PySide6.QtWebEngineWidgets `
     --exclude-module PySide6.QtPdf --exclude-module PySide6.Qt3DCore --exclude-module PySide6.QtQuick `
     --exclude-module PySide6.QtQml --exclude-module PySide6.QtMultimedia `

@@ -27,7 +27,6 @@ MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN, MOD_NOREPEAT = 0x1, 0x2, 0x4, 0x8, 0x4
 VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN = 0x10, 0x11, 0x12, 0x5B, 0x5C
 KEYEVENTF_KEYUP = 0x2
 PLATFORM = "windows"   # Schluessel in update.json (Release-Manifest)
-LT_INSTALLER = "LanguageTool-Installieren.ps1"
 HTML_FRAGMENT_MARKERS = True   # "HTML Format" der Zwischenablage hat StartFragment/EndFragment
 
 _NAMED_KEYS = {"SPACE": 0x20, "INS": 0x2D, "INSERT": 0x2D, "DEL": 0x2E, "DELETE": 0x2E, "HOME": 0x24, "END": 0x23,
@@ -294,10 +293,36 @@ def kill_processes(cmdline_contains: str) -> int:
     return n
 
 
-def run_installer(script: Path) -> None:
-    """PowerShell-Skript sichtbar in einem eigenen Fenster starten (z. B. LanguageTool-Installation)."""
-    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script)],
-                     creationflags=subprocess.CREATE_NEW_CONSOLE)
+def run_in_terminal(args: list[str]) -> None:
+    """Befehl sichtbar in einem eigenen Konsolenfenster starten (z. B. «claude auth login» im Assistenten)."""
+    subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_CONSOLE)
+
+
+def path_with(path_value: str, folder: str) -> str | None:
+    """PATH-Wert mit zusaetzlichem Ordner, None wenn er schon enthalten ist (Gross/Klein egal)."""
+    parts = [p for p in (path_value or "").split(";") if p]
+    if any(p.rstrip("\\").lower() == folder.rstrip("\\").lower() for p in parts):
+        return None
+    return ";".join(parts + [folder])
+
+
+def add_user_path(folder: str) -> bool:
+    """Ordner im Benutzer-PATH ergaenzen (HKCU\\Environment), damit «claude» im Terminal gefunden wird.
+    Die Anwendung selbst findet claude.exe auch ohne. True = geaendert."""
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment", 0, winreg.KEY_READ | winreg.KEY_WRITE) as k:
+        try:
+            value, kind = winreg.QueryValueEx(k, "Path")
+        except FileNotFoundError:
+            value, kind = "", winreg.REG_EXPAND_SZ
+        new = path_with(value, folder)
+        if new is None:
+            return False
+        winreg.SetValueEx(k, "Path", 0, kind, new)
+    # Andere Programme (Explorer, neue Terminals) ueber die Aenderung informieren
+    HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG = 0xFFFF, 0x1A, 0x2
+    user32.SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0, "Environment", SMTO_ABORTIFHUNG, 2000, None)
+    return True
 
 
 # ====================================================================
@@ -344,9 +369,12 @@ def set_autostart(enabled: bool, exe: Path) -> None:
         AUTOSTART_LNK.unlink()
 
 
-def ensure_start_menu(exe: Path) -> None:
-    """Startmenue-Eintrag zum Oeffnen der Einstellungen; der Eintrag von v1 wird entfernt."""
-    if _shortcut_target(MENU_LNK).lower() != f"{exe} --settings".lower():
+def ensure_start_menu(exe: Path, enabled: bool = True) -> None:
+    """Startmenue-Eintrag zum Oeffnen der Einstellungen setzen/entfernen; der Eintrag von v1 wird entfernt."""
+    if not enabled:
+        if MENU_LNK.exists():
+            MENU_LNK.unlink()
+    elif _shortcut_target(MENU_LNK).lower() != f"{exe} --settings".lower():
         _shortcut(MENU_LNK, exe, "--settings")
     if OLD_MENU_LNK.exists():
         OLD_MENU_LNK.unlink()

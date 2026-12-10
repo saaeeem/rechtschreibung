@@ -15,7 +15,7 @@ Funktionen (parse_hotkey, launch_agent_plist) auch unter Windows testbar."""
 import ctypes
 import os
 import plistlib
-import shutil
+import shlex
 import stat
 import subprocess
 import tempfile
@@ -27,7 +27,6 @@ from PySide6.QtCore import QObject, Signal
 
 PLATFORM = "macos"   # Schluessel in update.json (Release-Manifest)
 NO_WINDOW = 0
-LT_INSTALLER = "LanguageTool-Installieren.command"
 HTML_FRAGMENT_MARKERS = False   # macOS-Zwischenablage (public.html) hat keine StartFragment-Marken
 BUNDLE_ID = "ch.saaeeem.rechtschreibung"
 LAUNCH_AGENT = Path.home() / "Library" / "LaunchAgents" / f"{BUNDLE_ID}.plist"
@@ -384,13 +383,22 @@ def kill_processes(cmdline_contains: str) -> int:
     return n
 
 
-def run_installer(script: Path) -> None:
-    """Installationsskript sichtbar im Terminal starten (z. B. LanguageTool)."""
-    tmp = Path(tempfile.gettempdir()) / script.name
-    if script.resolve() != tmp.resolve():
-        shutil.copyfile(script, tmp)
+def terminal_script(args: list[str]) -> str:
+    """Inhalt der .command-Datei fuer run_in_terminal (Argumente sicher maskiert)."""
+    return "#!/bin/bash\n" + shlex.join(args) + "\n"
+
+
+def run_in_terminal(args: list[str]) -> None:
+    """Befehl sichtbar im Terminal starten (z. B. «claude auth login» im Assistenten)."""
+    tmp = Path(tempfile.gettempdir()) / "rechtschreibung-befehl.command"
+    tmp.write_text(terminal_script(args), encoding="utf-8")
     tmp.chmod(tmp.stat().st_mode | stat.S_IXUSR | stat.S_IRUSR)
     subprocess.Popen(["open", "-a", "Terminal", str(tmp)])
+
+
+def add_user_path(folder: str) -> bool:
+    """Nur Windows noetig: Das Installationsprogramm von Claude Code richtet den PATH auf dem Mac selbst ein."""
+    return False
 
 
 # ====================================================================
@@ -420,7 +428,7 @@ def set_autostart(enabled: bool, exe: Path) -> None:
         LAUNCH_AGENT.unlink()
 
 
-def ensure_start_menu(exe: Path) -> None:
+def ensure_start_menu(exe: Path, enabled: bool = True) -> None:
     """Kein Startmenue auf macOS: Einstellungen ueber das Symbol in der Menueleiste."""
 
 

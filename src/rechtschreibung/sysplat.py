@@ -13,13 +13,12 @@ import sys
 REQUIRED = (
     "PLATFORM",                    # Schluessel in update.json: "windows" / "macos" / "linux"
     "NO_WINDOW",                   # creationflags fuer Hintergrundprozesse (ohne Konsolenfenster)
-    "LT_INSTALLER",                # Dateiname des LanguageTool-Installationsskripts
     "HTML_FRAGMENT_MARKERS",       # True: HTML der Zwischenablage hat <!--StartFragment--> (Windows)
     "parse_hotkey", "HotkeyWindow", "wait_modifiers_released",
     "send_copy", "send_paste", "foreground_window", "window_process_name",
     "missing_permissions", "request_permissions", "open_permission_settings", "activate_app",
     "OfficeJob", "office_kind", "office_collect", "office_apply",
-    "find_java", "kill_processes", "run_installer",
+    "find_java", "kill_processes", "run_in_terminal", "add_user_path",
     "set_autostart", "ensure_start_menu",
     "selftest",
 )
