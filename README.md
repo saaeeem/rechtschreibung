@@ -6,13 +6,21 @@ Markierten Text in jedem Programm per Tastenkombination korrigieren und an gleic
 
 ## Installation Windows
 
-In **PowerShell** (ohne Administratorrechte) ausführen:
+**PowerShell** öffnen (ohne Administratorrechte).
+
+**Ohne Claude** (nur LanguageTool, kein Claude-Abo nötig): zuerst diese Zeile ausführen, dann im **selben Fenster** den Installationsbefehl unten. Wer Claude möchte oder vom Skript gefragt werden will, überspringt diesen Schritt.
+
+```powershell
+$env:RS_NO_CLAUDE = '1'
+```
+
+Installieren:
 
 ```powershell
 irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
 ```
 
-Das Skript fragt, ob Claude Code installiert werden soll (**optional**, braucht ein Claude-Abo; ohne Rückfrage ohne Claude: `$env:RS_NO_CLAUDE = '1'` vor dem Befehl), fragt bei installiertem Claude nach der Anmeldung, legt `Rechtschreibung.exe` lokal ab und startet sie mit dem Einstellungsfenster. Autostart und Startmenü-Eintrag richtet die Anwendung selbst ein. Ist Claude Code nicht installiert, schlägt das Einstellungsfenster beim ersten Start LanguageTool vor. Wird Claude später angehakt, ohne installiert zu sein, erklärt die Anwendung, wie man es nachinstalliert.
+Ohne die erste Zeile fragt das Skript, ob Claude Code installiert werden soll (**optional**, braucht ein Claude-Abo), und bei installiertem Claude nach der Anmeldung. Danach legt es `Rechtschreibung.exe` lokal ab und startet sie mit dem Einstellungsfenster. Autostart und Startmenü-Eintrag richtet die Anwendung selbst ein. Ist Claude Code nicht installiert, schlägt das Einstellungsfenster beim ersten Start LanguageTool vor. Wird Claude später angehakt, ohne installiert zu sein, erklärt die Anwendung, wie man es nachinstalliert.
 
 **Bereits installierte Version 1 (AutoHotkey):** Sie stellt sich beim nächsten Start selbst auf Version 2 um. Die Einstellungen werden übernommen, es ist nichts zu tun.
 
