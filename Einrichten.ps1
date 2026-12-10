@@ -37,6 +37,15 @@ if (Test-Path $claude) {
 
 # 2. Anmeldung pruefen (nur wenn Claude Code installiert ist)
 if (Test-Path $claude) {
+    # Das Claude-Installationsprogramm traegt .local\bin nicht immer in den PATH ein ("not in your PATH").
+    # Die Anwendung findet claude.exe auch so; fuer den Befehl "claude" im Terminal hier im Benutzer-PATH ergaenzen.
+    $bin = Split-Path $claude
+    $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+    if (-not (($userPath -split ';') -contains $bin)) {
+        [Environment]::SetEnvironmentVariable('Path', ((@($userPath, $bin) | Where-Object { $_ }) -join ';'), 'User')
+        Write-Host "PATH ergaenzt: $bin"
+    }
+    $env:Path = "$env:Path;$bin"
     $status = & $claude auth status 2>$null | Out-String
     if ($status -notmatch '"loggedIn":\s*true') {
         Write-Host 'Bitte im Browser mit dem eigenen Claude-Konto anmelden ...'
