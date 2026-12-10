@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from rechtschreibung import correct, htmlclip, updater  # noqa: E402
 from rechtschreibung import languagetool as lt  # noqa: E402
 from rechtschreibung.claude import ClaudeError, extract_result  # noqa: E402
-from rechtschreibung.config import ahk_to_qt, default_hotkeys  # noqa: E402
+from rechtschreibung.config import Settings, ahk_to_qt, default_hotkeys, first_run_defaults  # noqa: E402
 from rechtschreibung import claude, i18n, paths, platform_mac, sysplat  # noqa: E402
 
 
@@ -241,6 +241,14 @@ class Platforms(unittest.TestCase):
         exe = Path("/Users/t/Applications/Rechtschreibung.app/Contents/MacOS/Rechtschreibung")
         self.assertEqual(paths.bundle_of(exe, "macos"), Path("/Users/t/Applications/Rechtschreibung.app"))
         self.assertEqual(paths.bundle_of(Path(r"C:\x\Rechtschreibung.exe"), "windows"), Path(r"C:\x\Rechtschreibung.exe"))
+
+    def test_first_run_without_claude(self):
+        s = first_run_defaults(Settings(), claude_installed=False)
+        self.assertFalse(s.claude_active)
+        self.assertTrue(s.lt_active)
+        s = first_run_defaults(Settings(), claude_installed=True)   # mit Claude: unveraendert
+        self.assertTrue(s.claude_active)
+        self.assertFalse(s.lt_active)
 
     def test_default_hotkeys(self):
         self.assertEqual(default_hotkeys("windows"), ("Ctrl+Alt+Q", "Ctrl+Alt+W"))

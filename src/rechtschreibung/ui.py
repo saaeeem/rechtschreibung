@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFor
 
 from . import APP_NAME, APP_TITLE, REPO
 from . import languagetool as lt
+from .claude import find_claude
 from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
 from .i18n import tr
 from .languages import CORR_LANGS, UI_LANGS, lang_name
@@ -262,6 +263,13 @@ class SettingsDialog(QDialog):
         for active, k in ((use_cl, c), (use_lt, l)):
             if active and k and not any(m in k for m in ("Ctrl+", "Alt+", "Meta+")):
                 return message(tr("needMod", k), "warn", self)
+        # Claude gewaehlt, aber Claude Code nicht installiert -> Hinweis, Claude bleibt aus
+        if use_cl and not find_claude():
+            message(tr("claudeNotInstalled"), "warn", self)
+            use_cl = False
+            self.cb_claude.setChecked(False)
+            if not (use_lt and l):
+                return message(tr("needOne"), "warn", self)
         # LanguageTool gewaehlt, aber nicht installiert -> nach Rueckfrage installieren
         if use_lt and not lt.installed():
             script = lt_installer()

@@ -7,6 +7,10 @@
 # Installation (PowerShell, ohne Administratorrechte):
 #   irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
 #
+# Claude ist optional: Das Skript fragt, ob Claude Code installiert werden soll. Ohne Claude
+# funktioniert die Korrektur mit LanguageTool (lokal, gratis). Ohne Rueckfrage ohne Claude:
+#   $env:RS_NO_CLAUDE = '1'; irm https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.ps1 | iex
+#
 # Nutzung auf eigene Gefahr, ohne Gewaehr (siehe LICENSE im Repository).
 
 $ErrorActionPreference = 'Stop'
@@ -14,14 +18,24 @@ $release = 'https://github.com/saaeeem/rechtschreibung/releases/latest/download/
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
-# 1. Claude Code CLI (fuer die Claude-Korrektur, braucht ein eigenes Claude-Abo)
+# 1. Claude Code CLI (optional, fuer die Claude-Korrektur, braucht ein eigenes Claude-Abo)
 $claude = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
-if (-not (Test-Path $claude)) {
-    Write-Host 'Installiere Claude Code CLI ...'
-    Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
-} else { Write-Host "Claude Code vorhanden: $claude" }
+if (Test-Path $claude) {
+    Write-Host "Claude Code vorhanden: $claude"
+} elseif ($env:RS_NO_CLAUDE) {
+    Write-Host 'Claude Code wird nicht installiert (RS_NO_CLAUDE).'
+} else {
+    Write-Host ''
+    Write-Host 'Claude Code installieren? Beste Korrektur, braucht aber ein eigenes Claude-Abo (Pro/Max/Team).'
+    Write-Host 'Ohne Claude korrigiert LanguageTool (gratis, lokal). Claude laesst sich spaeter nachinstallieren.'
+    $answer = Read-Host 'Claude Code installieren? [j/n]'
+    if ($answer -match '^[jJyY]') {
+        Write-Host 'Installiere Claude Code CLI ...'
+        Invoke-RestMethod https://claude.ai/install.ps1 | Invoke-Expression
+    } else { Write-Host 'Ohne Claude weiter. Im Einstellungsfenster wird LanguageTool vorgeschlagen.' }
+}
 
-# 2. Anmeldung pruefen
+# 2. Anmeldung pruefen (nur wenn Claude Code installiert ist)
 if (Test-Path $claude) {
     $status = & $claude auth status 2>$null | Out-String
     if ($status -notmatch '"loggedIn":\s*true') {

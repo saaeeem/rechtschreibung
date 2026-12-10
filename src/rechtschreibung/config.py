@@ -77,6 +77,15 @@ def _read_old_ini() -> Settings | None:
     return s
 
 
+def first_run_defaults(s: Settings, claude_installed: bool) -> Settings:
+    """Erster Start: Ist Claude Code nicht installiert, Claude aus- und LanguageTool einschalten.
+    Beim Speichern im Einstellungsfenster wird LanguageTool dann nach Rueckfrage installiert."""
+    if not claude_installed:
+        s.claude_active = False
+        s.lt_active = True
+    return s
+
+
 def load() -> tuple[Settings, bool]:
     """Gibt (Einstellungen, ist_neu) zurueck. ist_neu = noch nie gespeichert -> Einstellungsfenster zeigen."""
     if CONFIG_FILE.exists():

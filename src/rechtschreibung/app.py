@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 from . import APP_NAME, APP_TITLE  # noqa: E402
 from . import config, correct, htmlclip, updater  # noqa: E402
 from . import languagetool as lt  # noqa: E402
-from .claude import ClaudeError  # noqa: E402
+from .claude import ClaudeError, find_claude  # noqa: E402
 from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
 from .paths import DATA_DIR, SYSTEM, is_installed_copy, own_exe, own_target  # noqa: E402
@@ -70,6 +70,8 @@ class App(QObject):
         super().__init__()
         self.qapp = qapp
         self.settings, is_new = config.load()
+        if is_new:   # Erster Start ohne Claude Code: LanguageTool vorschlagen statt Claude
+            config.first_run_defaults(self.settings, claude_installed=bool(find_claude()))
         set_lang(self.settings.ui_lang)
         self.busy = False
         self.job: dict = {}
