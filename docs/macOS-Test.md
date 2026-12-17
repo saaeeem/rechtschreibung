@@ -87,7 +87,7 @@ Testtext (absichtlich mit Fehlern): `Das ist ein Tset mit einigen Feler, die kor
 | T18 | Testmodus ausschalten, speichern, Text markieren, ⌃⌥A | Keine Aufgabe an Claude (im Protokoll keine Zeile «Aufgabe kopiert»), Meldungen erscheinen wieder | |
 | T19 | Testmodus wieder ein, Korrektursprache Deutsch (Schweiz): `Why is the sky blue? \S2` markieren (samt `\S2`), ⌃⌥A, etwa 15 s warten, ⌘V. Danach mit `\W50` | Antwort auf Deutsch, ca. 2 Sätze bzw. ca. 50 Wörter. (`\` auf der Schweizer Mac-Tastatur: ⌥⇧7) | |
 | T20 | T16 wiederholen und auf den Mauszeiger achten. Danach in den Einstellungen «Grünes Kästchen …» ausschalten und nochmals | Beim ersten Mal erscheint 2 s lang ein kleines grünes Kästchen neben dem Mauszeiger, wenn die Lösung bereit ist. Ausgeschaltet erscheint nichts | |
-| T21 | Testmodus ein: eine Frage am Bildschirm mit ⌃⇧⌘4 als Bildschirmfoto in die Zwischenablage aufnehmen, nichts markieren, ⌃⌥A, etwa 15 s warten, ⌘V | Die Antwort auf die Frage im Bild wird eingefügt | |
+| T21 | Testmodus ein: eine Frage am Bildschirm mit ⌃⇧⌘4 als Bildschirmfoto in die Zwischenablage aufnehmen, nichts markieren, ⌃⌥A, etwa 15 s warten, ⌘V | Die Antwort auf die Frage im Bild wird eingefügt. Nochmals, aber vorher `\W5` schreiben und nur das markieren: Antwort mit ca. 5 Wörtern | |
 | T22 | Bildschirmfoto mit ⌃⇧⌘4 aufnehmen, dann T3 ausführen (normale Korrektur), danach in einer Mail oder Notiz ⌘V | Das Bildschirmfoto ist noch in der Zwischenablage | |
 
 Bitte bei jedem Fehler kurz notieren: Testnummer, Programm, was passiert ist (ggf. Bildschirmfoto mit ⌘⇧4).

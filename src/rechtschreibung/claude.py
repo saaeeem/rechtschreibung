@@ -30,15 +30,27 @@ TASK_EFFORT = "medium"
 TASK_TIMEOUT = 300
 
 
-# Laengenangabe in der Aufgabe: \S2 = ca. 2 Saetze, \W50 = ca. 50 Woerter. Nur als eigenes Wort,
-# damit Pfade wie C:\S2\x unberuehrt bleiben.
-_LENGTH = re.compile(r"[ \t]*(?<!\S)\\([SW])([1-9]\d{0,3})(?![\w\\/])", re.IGNORECASE)
+# Laengenangabe in der Aufgabe: \S2 = ca. 2 Saetze, \W50 = ca. 50 Woerter. Auch \2S, \W 50 und /W50.
+_LENGTH = re.compile(r"(?:\\[ \t]?(?:([SW])[ \t]?([1-9]\d{0,3})|([1-9]\d{0,3})[ \t]?([SW]))|/([SW])([1-9]\d{0,3}))"
+                     r"(?![\w/]|\\(?![ \t]?(?:[SW][ \t]?\d|\d)))", re.IGNORECASE)
 
 
 def split_length(task: str) -> tuple[str, dict[str, int]]:
-    r"""'Was ist Strom? \S2' -> ('Was ist Strom?', {'S': 2}). Bei mehreren gleichen gilt die letzte."""
-    found = {m.group(1).upper(): int(m.group(2)) for m in _LENGTH.finditer(task)}
-    return (_LENGTH.sub("", task).strip() if found else task), found
+    r"""'Was ist Strom? \S2' -> ('Was ist Strom?', {'S': 2}). Bei mehreren gleichen gilt die letzte.
+    Darf direkt am Satzzeichen kleben ('Strom?\S2') und am Textende auch am Wort. Pfade (C:\S2, a\b\S2)
+    und Einheiten (m/s2) bleiben unberuehrt."""
+    found, out, pos = {}, "", 0
+    for m in _LENGTH.finditer(task):
+        out += task[pos:m.start()]
+        pos = m.end()
+        before = re.search(r"\S*$", out).group()   # was ohne Leerzeichen davor steht
+        at_end = not task[pos:].strip()
+        if before and (m.group(0)[0] == "/" or re.search(r"[:\\/]", before) or (before[-1].isalnum() and not at_end)):
+            out += m.group(0)
+            continue
+        out = out.rstrip(" \t")
+        found[(m.group(1) or m.group(4) or m.group(5)).upper()] = int(m.group(2) or m.group(3) or m.group(6))
+    return ((out + task[pos:]).strip() if found else task), found
 
 
 def build_task_prompt(corr_lang: str, length: dict[str, int] | None = None, image: bool = False) -> str:
@@ -48,7 +60,8 @@ def build_task_prompt(corr_lang: str, length: dict[str, int] | None = None, imag
     l = BY_CODE[corr_lang]
     names = {"S": "sentence", "W": "word"}
     parts = [f"{n} {names[k]}{'' if n == 1 else 's'}" for k, n in (length or {}).items()]
-    size = f"The solution must be about {' and about '.join(parts)} long in total. " if parts else ""
+    size = (f"The solution must be about {' and about '.join(parts)} long in total. This length is mandatory and more "
+            "important than completeness: count before you answer and shorten to the essential point if necessary. ") if parts else ""
     return (source + " Solve it and output only the solution, ready to be pasted. "
             f"Write the solution in {l.name_en} ({l.code}), whatever language the task is written in, "
             f"unless the task explicitly asks for another language. {l.rule} " + size +

@@ -27,9 +27,10 @@ def solve(task: str, corr_lang: str) -> tuple[str, int]:
     return res, -1
 
 
-def solve_image(png: bytes, corr_lang: str) -> tuple[str, int]:
+def solve_image(png: bytes, corr_lang: str, length: dict[str, int] | None = None) -> tuple[str, int]:
     """Wie solve, die Aufgabe steht auf einem Bild (PNG)."""
-    res, _ = extract_result(call_claude_image(png, build_task_prompt(corr_lang, image=True), TASK_TIMEOUT, TASK_EFFORT))
+    res, _ = extract_result(call_claude_image(png, build_task_prompt(corr_lang, length, image=True),
+                                              TASK_TIMEOUT, TASK_EFFORT))
     if not res.strip():
         raise ClaudeError("task-empty")
     return res, -1

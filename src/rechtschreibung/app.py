@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 from . import APP_NAME, APP_TITLE  # noqa: E402
 from . import config, correct, htmlclip, updater  # noqa: E402
 from . import languagetool as lt  # noqa: E402
-from .claude import ClaudeError, find_claude  # noqa: E402
+from .claude import ClaudeError, find_claude, split_length  # noqa: E402
 from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
 from .paths import DATA_DIR, SYSTEM, is_installed_copy, own_exe, own_target  # noqa: E402
@@ -471,26 +471,29 @@ class App(QObject):
     def _start_task(self):
         """«Aufgabe an Claude»: Markierung kopieren und die Zwischenablage sofort wiederherstellen,
         damit sie bei einem Fehler unveraendert ist. Auch in Word/Outlook ueber die Zwischenablage.
-        Reihenfolge: markierter Text, sonst markiertes Bild, sonst Bild aus der Zwischenablage (Screenshot)."""
+        Reihenfolge: markierter Text, sonst markiertes Bild, sonst Bild aus der Zwischenablage (Screenshot).
+        Ist nur eine Laengenangabe markiert (z. B. \\W5), gilt sie fuer das Bild."""
         saved = self._clip_backup()
         png = old_png = b""
+        length = {}
         try:
             text = self._copy_selection()
             time.sleep(0.3)   # Quellprogramm die Zwischenablage fertig schreiben lassen
-            if not text.strip():
+            task, length = split_length(text)
+            if not task.strip():
                 png = mime_png(self.qapp.clipboard().mimeData())
                 old_png = b"" if png else mime_png(saved)
         finally:
             self.qapp.clipboard().setMimeData(saved)
         source = "Markierung" if png else "Zwischenablage" if old_png else "keines"
         png = png or old_png
-        log(f"Aufgabe kopiert: {len(text)} Zeichen, Bild: {source} ({len(png) // 1024} KB)")
-        if not text.strip() and not png:
+        log(f"Aufgabe kopiert: {len(text)} Zeichen, Bild: {source} ({len(png) // 1024} KB), Laenge: {length or 'frei'}")
+        if not task.strip() and not png:
             self.busy = False
             return
         self.job = {"mode": "task", "engine": "task"}
         lang = self.settings.corr_lang
-        self._run((lambda: correct.solve_image(png, lang)) if png else (lambda: correct.solve(text, lang)))
+        self._run((lambda: correct.solve_image(png, lang, length)) if png else (lambda: correct.solve(text, lang)))
 
     def _finish_task(self, r: dict):
         """Loesung nur in die Zwischenablage legen, nie einfuegen. Bei Fehlern bleibt die Zwischenablage, wie sie ist."""

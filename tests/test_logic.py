@@ -194,9 +194,17 @@ class TaskClaude(unittest.TestCase):
         for task, want in ((r"Was ist Strom? \S2", ("Was ist Strom?", {"S": 2})),
                            (r"\w50 Was ist Strom?", ("Was ist Strom?", {"W": 50})),
                            ("Was ist Strom?\n\\S3\nKurz.", ("Was ist Strom?\n\nKurz.", {"S": 3})),
-                           (r"Was \S2 ist \S4 Strom? \W30", ("Was ist Strom?", {"S": 4, "W": 30}))):
-            self.assertEqual(claude.split_length(task), want)
-        for task in (r"Pfad C:\S2\x und C:\W50", r"\S2\x", r"\S0", r"\S", r"\S2x", r"\Z2", " Text "):
+                           (r"Was \S2 ist \S4 Strom? \W30", ("Was ist Strom?", {"S": 4, "W": 30})),
+                           (r"Was ist Strom?\W5", ("Was ist Strom?", {"W": 5})),      # klebt am Satzzeichen
+                           ("Was ist Strom\\w5\r\n", ("Was ist Strom", {"W": 5})),    # am Textende auch am Wort
+                           (r"Was ist Strom? \5W", ("Was ist Strom?", {"W": 5})),
+                           (r"Was ist Strom? \W 5", ("Was ist Strom?", {"W": 5})),
+                           ("Was ist Strom? /w5", ("Was ist Strom?", {"W": 5})),
+                           (r"Was ist Strom?\S2\W30", ("Was ist Strom?", {"S": 2, "W": 30})),
+                           ("\\W5\r\n", ("", {"W": 5}))):                             # nur Laenge (fuer ein Bild)
+            self.assertEqual(claude.split_length(task), want, task)
+        for task in (r"Pfad C:\S2\x und C:\W50", r"\S2\x", r"\S0", r"\S", r"\S2x", r"\Z2", " Text ", r"C:\a\S2",
+                     r"Ordner daten\S2 kopieren", "Beschleunigung in m/s2", r"\S2\Windows", "Taste W5", "https://x.ch/w5"):
             self.assertEqual(claude.split_length(task), (task, {}))   # unveraendert
 
     def test_explanations_dropped_and_empty_is_error(self):
@@ -287,7 +295,7 @@ class TestModeApp(unittest.TestCase):
         if not self.a._run.called:
             return None
         with mock.patch.object(correct, "solve", return_value="Text"), \
-                mock.patch.object(correct, "solve_image", side_effect=lambda png, lang: png):
+                mock.patch.object(correct, "solve_image", side_effect=lambda png, lang, length: self.lengths.append(length) or png):
             res = self.a._run.call_args.args[0]()
         if res == "Text":
             return res
@@ -296,6 +304,10 @@ class TestModeApp(unittest.TestCase):
 
     def test_task_source_order(self):
         none, sel, old = self.mime(), self.mime(50, 50), self.mime(70, 70)
+        self.lengths = []
+        self.assertEqual(self.start_with("\\W5\r\n", none, old), 70)     # nur Laenge markiert: gilt fuer das Bild
+        self.assertEqual(self.lengths, [{"W": 5}])
+        self.assertIsNone(self.start_with("\\W5", none, none))           # Laenge ohne Aufgabe und Bild
         self.assertEqual(self.start_with("Aufgabe", sel, old), "Text")   # Text geht vor
         self.assertEqual(self.start_with("", sel, old), 50)              # markiertes Bild
         self.assertEqual(self.start_with("", none, old), 70)             # Screenshot in der Zwischenablage
