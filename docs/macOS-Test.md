@@ -1,4 +1,4 @@
-# Rechtschreibung v2.1.3 auf dem Mac testen
+# Rechtschreibung v2.1.4 auf dem Mac testen
 
 Kurze Anleitung für einen einmaligen Test auf einem fremden Mac. Dauer etwa 20–30 Minuten.
 Am Ende wird alles wieder entfernt, siehe Schritt 6. Auf dem Mac bleibt nichts zurück, was nicht gewünscht ist.
@@ -13,7 +13,7 @@ Die Claude-Korrektur braucht die Claude Code CLI und ein **Claude-Abo** (Pro, Ma
 |---|---|
 | Kollege hat ein Claude-Abo | Bei der Installation mit seinem Konto anmelden. |
 | Kein Abo, du meldest dich mit deinem Konto an | Bei der Installation mit deinem Konto anmelden, nach dem Test **unbedingt abmelden** (Schritt 6). |
-| Ohne Claude | Nur LanguageTool testen: Installation mit `RS_NO_CLAUDE=1` (siehe unten). Claude-Tests (T3, T4) entfallen. |
+| Ohne Claude | Nur LanguageTool testen: Installation mit `RS_NO_CLAUDE=1` (siehe unten). Claude-Tests (T3, T4, T15–T18) entfallen. |
 
 ## 1. Installation
 
@@ -21,11 +21,11 @@ Programm **Terminal** öffnen (⌘ + Leertaste, «Terminal» tippen, Enter) und 
 
 Mit Claude:
 ```bash
-curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.3/Einrichten.sh | bash -s v2.1.3
+curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.4/Einrichten.sh | bash -s v2.1.4
 ```
 Ohne Claude (im Assistenten nicht vorausgewählt):
 ```bash
-curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.3/Einrichten.sh | RS_NO_CLAUDE=1 bash -s v2.1.3
+curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.4/Einrichten.sh | RS_NO_CLAUDE=1 bash -s v2.1.4
 ```
 
 Das Skript legt die App unter `~/Applications/Rechtschreibung.app` ab und öffnet das Fenster **«Einrichten»** (Assistent, neu in v2.1.3):
@@ -68,7 +68,7 @@ Testtext (absichtlich mit Fehlern): `Das ist ein Tset mit einigen Feler, die kor
 | Nr. | Test | Erwartetes Ergebnis | OK? |
 |---|---|---|---|
 | T1 | Nach dem Start oben in der Menüleiste nachsehen | Symbol «R» (blau) ist sichtbar, kein Symbol im Dock. Klick zeigt das Menü «Einstellungen …», «Komponenten verwalten …» und «Beenden» | |
-| T2 | Maus über das Symbol halten | Tooltip mit `saaeeem-rechtschreibung_v2.1.3-2026` und den Tasten ⌃⌥Q / ⌃⌥W | |
+| T2 | Maus über das Symbol halten | Tooltip mit `saaeeem-rechtschreibung_v2.1.4-2026` und den Tasten ⌃⌥Q / ⌃⌥W | |
 | T3 | **TextEdit** (Format → In reinen Text umwandeln): Testtext einfügen, alles markieren (⌘A), **⌃⌥Q** | Hinweis «Claude: korrigiere …» neben dem Mauszeiger, nach einigen Sekunden ist der Text an derselben Stelle korrigiert. Der vorherige Inhalt der Zwischenablage ist danach wieder da | |
 | T4 | Wie T3 in **Safari oder Chrome**, z. B. in einem Webmail- oder Google-Docs-Feld mit einem **fett** formatierten Wort | Text korrigiert, Fettschrift bleibt (falls nicht: notieren, ist kein Abbruchgrund) | |
 | T5 | Wie T3, aber mit **⌃⌥W** (LanguageTool) | Beim ersten Mal «LanguageTool wird gestartet …» (bis 30 s), dann korrigiert | |
@@ -81,6 +81,10 @@ Testtext (absichtlich mit Fehlern): `Das ist ein Tset mit einigen Feler, die kor
 | T12 | Rechtschreibung beenden, im Terminal `ls ~/Library/LaunchAgents/ch.saaeeem.rechtschreibung.plist` | Datei existiert (Autostart beim Anmelden) | |
 | T13 | Bedienungshilfen für Rechtschreibung **ausschalten**, App neu starten, ⌃⌥Q | Hinweis, dass die Berechtigung fehlt, mit Angebot, die Einstellungen zu öffnen. Nichts wird geändert. Danach wieder einschalten | |
 | T14 | Menüleiste «R» → «Komponenten verwalten …» | Assistent zeigt den aktuellen Zustand (z. B. «vorhanden, angemeldet», «installiert»). LanguageTool abwählen, «LanguageTool von diesem Mac entfernen» anhaken, «Weiter» → Ordner `LanguageTool` ist gelöscht, ⌃⌥W ist ausgeschaltet | |
+| T15 | Einstellungen: **Testmodus** einschalten, speichern. Danach T3 und T9 wiederholen | Es erscheint keine Meldung und kein Hinweis. T3 korrigiert trotzdem. Tooltip zeigt «Testmodus: ⌃⌥A» | |
+| T16 | Testmodus ein: in TextEdit `Was ist 6 mal 7? Nur die Zahl.` markieren, **⌃⌥A**, etwa 15 s warten, an einer leeren Stelle ⌘V | Nichts wird selbst eingefügt, ⌘V fügt die Lösung `42` ein | |
+| T17 | Testmodus ein: ein Wort kopieren (⌘C), WLAN ausschalten, Text markieren, ⌃⌥A, bis zu 5 min warten (im Protokoll steht dann der Fehler), ⌘V | Keine Meldung, ⌘V fügt das vorher kopierte Wort ein. Danach WLAN wieder einschalten | |
+| T18 | Testmodus ausschalten, speichern, Text markieren, ⌃⌥A | Keine Aufgabe an Claude (im Protokoll keine Zeile «Aufgabe kopiert»), Meldungen erscheinen wieder | |
 
 Bitte bei jedem Fehler kurz notieren: Testnummer, Programm, was passiert ist (ggf. Bildschirmfoto mit ⌘⇧4).
 

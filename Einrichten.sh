@@ -10,7 +10,7 @@
 # Installation (Terminal):
 #   curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/latest/download/Einrichten.sh | bash
 # Eine bestimmte Version (z. B. Vorabversion zum Testen):
-#   curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.3/Einrichten.sh | bash -s v2.1.3
+#   curl -fsSL https://github.com/saaeeem/rechtschreibung/releases/download/v2.1.4/Einrichten.sh | bash -s v2.1.4
 # Claude im Assistenten nicht vorauswaehlen:  ... | RS_NO_CLAUDE=1 bash
 #
 # Mit curl geladene Dateien bekommen kein Quarantaene-Merkmal: Gatekeeper fragt bei diesem Weg nicht nach.

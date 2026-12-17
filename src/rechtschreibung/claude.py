@@ -23,6 +23,20 @@ def build_prompt(corr_lang: str, extra: str = "") -> str:
             + extra + COUNT_HINT)
 
 
+# «Aufgabe an Claude» (Testmodus): gruendlicher und mit mehr Zeit als die Korrektur
+TASK_EFFORT = "medium"
+TASK_TIMEOUT = 300
+
+
+def build_task_prompt() -> str:
+    """Prompt fuer «Aufgabe an Claude»: Der Text ueber stdin ist die Aufgabenstellung."""
+    return ("The input text is a task. Solve it and output only the solution, ready to be pasted. "
+            "Use the language of the task unless it asks for another one. "
+            "No introduction, no explanations, no comments about the solution, no repetition of the task. "
+            "Plain text without Markdown formatting and without code fences, unless the task asks for them. "
+            "Answer format: first line <<<TEXT>>>, then only the solution, then a separate line <<<ENDE>>>. Nothing else.")
+
+
 def extract_result(out: str) -> tuple[str, int]:
     """Nur den Text zwischen <<<TEXT>>> und <<<ENDE>>> verwenden (Claude haengt sonst manchmal Erklaerungen an)."""
     count = -1
@@ -72,7 +86,7 @@ class ClaudeError(Exception):
     pass
 
 
-def call_claude(text: str, prompt: str, timeout: int = 120) -> str:
+def call_claude(text: str, prompt: str, timeout: int = 120, model: str = "sonnet", effort: str = "low") -> str:
     exe = find_claude()
     if not exe:
         raise ClaudeError("claude-missing")
@@ -80,7 +94,7 @@ def call_claude(text: str, prompt: str, timeout: int = 120) -> str:
     cwd.mkdir(exist_ok=True)
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     r = subprocess.run(
-        [exe, "-p", prompt, "--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config",
+        [exe, "-p", prompt, "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config",
          "--setting-sources", "", "--no-session-persistence"],
         input=text.encode("utf-8"), capture_output=True, cwd=cwd, timeout=timeout, creationflags=flags)
     out = r.stdout.decode("utf-8", "replace").rstrip("\r\n")

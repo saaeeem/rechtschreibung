@@ -73,6 +73,7 @@ Im Einstellungsfenster wählbar:
 - **Claude und LanguageTool** einzeln ein- oder ausschalten, je mit eigener Tastenkombination
 - **Einblendungen** einzeln ausschalten: Meldungen unten rechts (Ergebnis und Fehlermeldungen) und Hinweise neben dem Text
 - **Mit Windows starten** bzw. **Beim Anmelden starten** (macOS)
+- **Testmodus** (ab v2.1.4, Standard aus): siehe unten
 - **Vorabversion installieren …**: sucht die neuste Vorabversion (Pre-release) und installiert sie nach Rückfrage (nur die installierte Anwendung). Das automatische Update bleibt bei den normalen Versionen.
 - **Neu starten**: beendet die Anwendung und startet sie neu.
 - **Komponenten …**: öffnet den Assistenten «Einrichten» (Claude Code und LanguageTool nachinstallieren, LanguageTool entfernen, Startmenü-Eintrag)
@@ -80,13 +81,20 @@ Im Einstellungsfenster wählbar:
 
 Versionen heissen `saaeeem-rechtschreibung_v<Nummer>-<Jahr>`, z. B. `saaeeem-rechtschreibung_v2.0-2026`. Die installierte Version steht im Einstellungsfenster und im Tooltip des Tray-Symbols. Updates kommen automatisch beim Start.
 
+### Testmodus (ab v2.1.4)
+Ein Häkchen im Einstellungsfenster, Standard aus. Ist er eingeschaltet:
+- **Keine Meldungen und Hinweise**, auch keine Fehlermeldungen. Fehler stehen nur im Protokoll `log.txt`. Das gilt auch für die normale Korrektur: Wurde währenddessen woanders geklickt, wird ohne Hinweis nichts eingefügt, und der korrigierte Text liegt in der Zwischenablage.
+- Sichtbar bleiben das Tray-Symbol (Tooltip mit «Testmodus», ✗ = Taste belegt), selbst geöffnete Fenster samt ihren Rückfragen und auf macOS die Frage nach «Bedienungshilfen» beim Start.
+- **Zusätzliche Taste «Aufgabe an Claude»:** Ctrl+Alt+A, macOS Control+Option+A (⌃⌥A), änderbar. Der markierte Text geht als Aufgabe an Claude, die Lösung kommt **nur in die Zwischenablage** und wird mit Ctrl+V bzw. Cmd+V selbst eingefügt. Bei einem Fehler bleibt die Zwischenablage unverändert. Das dauert einige Sekunden bis höchstens 5 Minuten, ein Signal gibt es nicht. Braucht Claude Code, auch wenn «Claude verwenden» ausgeschaltet ist.
+- **Datenschutz:** Der markierte Text wird an Anthropic gesendet, ohne dass ein Hinweis erscheint.
+
 ## ⚠️ Haftungsausschluss
 
 Dies ist ein privates Hobbyprojekt. Die Software wird **ohne jede Gewähr** zur Verfügung gestellt («as is»). Es gibt keine Garantie für Funktion, Richtigkeit der Korrekturen, Verfügbarkeit oder Support.
 
 - Die Nutzung erfolgt **auf eigene Gefahr und eigene Verantwortung**.
 - Für Schäden jeglicher Art, z. B. falsch korrigierte oder verlorene Texte, Datenverlust oder Probleme am PC, übernehme ich **keine Haftung**, soweit gesetzlich zulässig.
-- Mit der Claude-Korrektur wird der markierte Text an Anthropic übermittelt. Ob das für Ihre Inhalte zulässig ist (z. B. vertrauliche Geschäftsdaten), müssen Sie selbst bzw. Ihr Arbeitgeber beurteilen.
+- Mit der Claude-Korrektur und mit «Aufgabe an Claude» wird der markierte Text an Anthropic übermittelt. Ob das für Ihre Inhalte zulässig ist (z. B. vertrauliche Geschäftsdaten), müssen Sie selbst bzw. Ihr Arbeitgeber beurteilen.
 - Die Anwendung aktualisiert sich beim Start automatisch aus den Releases dieses Repositorys.
 - Es besteht kein Zusammenhang mit Anthropic oder LanguageTool.
 
@@ -187,7 +195,8 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
    - Filter: nur erster Vorschlag, «ß» → «ss» bei de-CH, keine Änderungen an Strichen/Pfeilen, Kategorien TYPOGRAPHY/STYLE/REDUNDANCY/COLLOQUIALISMS ignoriert, Wörter mit Ziffern oder mehreren Grossbuchstaben bleiben.
    - Positionen von LanguageTool sind UTF-16 (Java), werden für Python umgerechnet.
    - Abwählen beendet den Server sofort, aber **nur** Java-Prozesse mit `languagetool-server.jar` in der Befehlszeile.
-6. **Meldungen:** Ergebnis und Fehler erscheinen unten rechts (`App.notify` / `App.warn`, abschaltbar mit «Meldungen unten rechts»), Status neben dem Text (`show_tip`). Fehler stehen immer im Protokoll.
+6. **Meldungen:** Ergebnis und Fehler erscheinen unten rechts (`App.notify` / `App.warn`, abschaltbar mit «Meldungen unten rechts»), Status neben dem Text (`show_tip`). Fehler stehen immer im Protokoll. Im Testmodus (`Settings.test_mode`) zeigen alle drei nichts an.
+7. **«Aufgabe an Claude»** (Taste `task`, nur im Testmodus registriert, `config.active_hotkeys`): `App._start_task` kopiert die Markierung und stellt die Zwischenablage sofort wieder her, `correct.solve` ruft Claude auf (`build_task_prompt`, gleicher Aufruf wie oben, aber `--effort medium` und 300 s statt 120 s), `App._finish_task` setzt die Lösung mit `_set_clip` (geprüft, bis zu 5 Versuche). Nie einfügen, bei Erfolg nie die alte Zwischenablage wiederherstellen. Word und Outlook laufen hier ebenfalls über die Zwischenablage. Standardtaste nicht E: Ctrl+Alt+E ist AltGr+E und damit «€» auf der Schweizer Tastatur.
 
 ## Update, Build und Veröffentlichung
 - **Manifest `update.json`:** Die **einzige** Datei, von der installierte Versionen abhängen (`releases/latest/download/update.json`). Inhalt: `{"version": "v2.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": "…"}, "macos": {"file": "Rechtschreibung-macos.zip", "sha256": "…"}}}`. Dateinamen, Paketierung oder neue Plattformen (`linux`) können sich ändern, ohne dass installierte Geräte keine Updates mehr finden. Nur Aufbau und Name von `update.json` nie ändern.
@@ -197,7 +206,7 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 - **Versionsschema:** Name `saaeeem-rechtschreibung_v<Haupt>.<Neben>-<Jahr>`, Tag `v<Haupt>.<Neben>`, für kleine Korrekturen auch `v<Haupt>.<Neben>.<Fix>` (z. B. `v2.1.1`). `APP_VERSION` (und bei Jahreswechsel `APP_YEAR`) in `src/rechtschreibung/__init__.py` **vor jedem Release erhöhen**.
 - **Veröffentlichen:** `APP_VERSION` erhöhen, pushen, Tag setzen, den Entwurf auf GitHub prüfen und **Publish release**. Ein Push allein verteilt nichts.
 - **Rückgängig machen:** ein neues Release mit höherer Nummer und dem alten Stand veröffentlichen.
-- **Vorabversion testen:** Ein als *Pre-release* veröffentlichtes Release zählt nicht als «latest». Installierte Geräte aktualisieren sich darauf nicht. Installieren lässt es sich im Einstellungsfenster mit **«Vorabversion installieren …»** (`updater.latest_prerelease`: GitHub-API `releases`, neuste Pre-release ohne Entwurf mit `update.json`, neuer als `APP_VERSION`, Tag muss zur Version in `update.json` passen, SHA-256 wie beim Update, dann Neustart mit `--updated`) oder gezielt: `curl -fsSL …/releases/download/v2.1/Einrichten.sh | bash -s v2.1`.
+- **Vorabversion testen:** Ein als *Pre-release* veröffentlichtes Release zählt nicht als «latest». Installierte Geräte aktualisieren sich darauf nicht. Installieren lässt es sich im Einstellungsfenster mit **«Vorabversion installieren …»** (`updater.latest_prerelease`: GitHub-API `releases`, neuste Pre-release ohne Entwurf mit `update.json`, neuer als `APP_VERSION`, Tag muss zur Version in `update.json` passen, SHA-256 wie beim Update, dann Neustart mit `--updated`). Entwurf als Vorabversion veröffentlichen: `gh release edit v2.1.4 --draft=false --prerelease`. Die nächste normale Version muss eine **höhere** Nummer haben als die Vorabversion, sonst bleiben Geräte mit der Vorabversion hängen. Oder gezielt installieren: `curl -fsSL …/releases/download/v2.1/Einrichten.sh | bash -s v2.1`.
 - **Signieren und Notarisieren (macOS, nicht eingerichtet):** Ohne Apple-Zertifikat ist die App nur ad hoc signiert. Folgen: Gatekeeper warnt beim Öffnen eines Browser-Downloads, und nach jedem Update muss Bedienungshilfen evtl. neu erteilt werden. Abhilfe: Apple Developer Program (ca. 99 USD pro Jahr), Zertifikat «Developer ID Application» und App-spezifisches Passwort als GitHub-Secrets, im Workflow `codesign --options runtime` + `xcrun notarytool submit --wait` + `stapler`. Aufwand ca. ein halber Tag. Danach keine Gatekeeper-Warnung, und die Berechtigung bleibt bei Updates erhalten.
 
 ## Bei Änderungen beachten
@@ -210,6 +219,6 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 7. Systemspezifisches nur in `platform_*.py` (über `sysplat`) bzw. als Zweig in `paths.py`. Windows darf sich durch Änderungen für andere Systeme nicht verändern.
 
 ## Datenschutz
-- **Claude:** Der markierte Text wird zur Korrektur an Anthropic gesendet (Konto des jeweiligen Benutzers).
+- **Claude:** Der markierte Text wird zur Korrektur bzw. als Aufgabe («Aufgabe an Claude», Testmodus) an Anthropic gesendet (Konto des jeweiligen Benutzers).
 - **LanguageTool:** läuft ausschliesslich lokal (`127.0.0.1`), der Text verlässt das Gerät nicht.
 - Das Protokoll `log.txt` enthält keine Textinhalte, nur Längen, Zeiten und Fehlermeldungen.

@@ -12,7 +12,7 @@ from rechtschreibung import correct, htmlclip, updater  # noqa: E402
 from rechtschreibung import languagetool as lt  # noqa: E402
 from rechtschreibung.claude import ClaudeError, extract_result  # noqa: E402
 from rechtschreibung.config import Settings, ahk_to_qt, default_hotkeys, first_run_defaults  # noqa: E402
-from rechtschreibung import claude, i18n, paths, platform_mac, sysplat, wizard  # noqa: E402
+from rechtschreibung import app, claude, config, i18n, paths, platform_mac, sysplat, wizard  # noqa: E402
 
 
 def lt_match(offset, length, rep, cat="TYPOS", issue="misspelling"):
@@ -103,6 +103,156 @@ class ClaudeParsing(unittest.TestCase):
         with mock.patch.object(correct, "call_claude", return_value="<<<1>>>\nEins und zwei\n<<<FEHLER:1>>>"):
             with self.assertRaises(ClaudeError):
                 correct.paragraphs("claude", ["eins", "zwei"], "de-CH")
+
+
+class TestModeConfig(unittest.TestCase):
+    def test_off_by_default_and_task_key_only_in_test_mode(self):
+        s = Settings(lt_active=True)
+        self.assertFalse(s.test_mode)
+        self.assertEqual([n for n, _ in config.active_hotkeys(s)], ["claude", "lt"])
+        s.test_mode = True
+        self.assertEqual(config.active_hotkeys(s)[-1], ("task", config.DEFAULT_HK_TASK))
+        s.hk_task = ""   # leeres Feld = Taste aus
+        self.assertEqual([n for n, _ in config.active_hotkeys(s)], ["claude", "lt"])
+
+    def test_check_hotkeys(self):
+        s = Settings(hk_claude="Ctrl+Alt+Q", lt_active=True, hk_lt="Ctrl+Alt+W", hk_task="Ctrl+Alt+Q")
+        self.assertIsNone(config.check_hotkeys(s))              # Testmodus aus: hk_task zaehlt nicht
+        s.test_mode = True
+        self.assertEqual(config.check_hotkeys(s), ("diffKeys", ""))
+        s.hk_task = "Ctrl+Alt+A"
+        self.assertIsNone(config.check_hotkeys(s))
+        s.hk_task = "A"
+        self.assertEqual(config.check_hotkeys(s), ("needMod", "A"))
+        s.hk_task, s.claude_active, s.lt_active = "Ctrl+Alt+A", False, False
+        self.assertEqual(config.check_hotkeys(s), ("needOne", ""))
+
+    def test_default_keys_differ(self):
+        self.assertIsNone(config.check_hotkeys(Settings(lt_active=True, test_mode=True)))
+
+
+class TaskClaude(unittest.TestCase):
+    def call_args(self, fn):
+        """Argumente des Claude-Aufrufs, ohne Claude zu starten."""
+        done = mock.Mock(returncode=0, stdout=b"<<<TEXT>>>\n42\n<<<ENDE>>>", stderr=b"")
+        with mock.patch.object(claude, "find_claude", return_value="claude"), \
+                mock.patch.object(claude.subprocess, "run", return_value=done) as run:
+            res = fn()
+        return res, run.call_args.args[0], run.call_args.kwargs
+
+    def test_solve(self):
+        res, args, kw = self.call_args(lambda: correct.solve("Was ist 6 mal 7?"))
+        self.assertEqual(res, ("42", -1))
+        self.assertEqual(args[2], claude.build_task_prompt())
+        self.assertEqual(args[args.index("--effort") + 1], "medium")
+        self.assertEqual(args[args.index("--tools") + 1], "")    # Claude darf nichts ausfuehren
+        self.assertEqual(kw["timeout"], 300)
+        self.assertEqual(kw["input"], "Was ist 6 mal 7?".encode())
+        self.assertNotIn("6 mal 7", " ".join(args))              # Text nur ueber stdin
+
+    def test_correction_call_unchanged(self):
+        _, args, kw = self.call_args(lambda: correct.text("claude", "Tset", "de-CH"))
+        self.assertEqual(args[3:], ["--model", "sonnet", "--effort", "low", "--tools", "", "--strict-mcp-config",
+                                    "--setting-sources", "", "--no-session-persistence"])
+        self.assertEqual(kw["timeout"], 120)
+
+    def test_prompt(self):
+        p = claude.build_task_prompt()
+        for part in ("<<<TEXT>>>", "<<<ENDE>>>", "only the solution", "no explanations"):
+            self.assertIn(part, p)
+        self.assertNotIn("FEHLER", p)
+        self.assertNotIn("\n", p)
+
+    def test_explanations_dropped_and_empty_is_error(self):
+        out = "Gerne:\n<<<TEXT>>>\nZeile 1\n\nZeile 2\n<<<ENDE>>>\nErklaerung"
+        with mock.patch.object(correct, "call_claude", return_value=out):
+            self.assertEqual(correct.solve("x")[0], "Zeile 1\n\nZeile 2")
+        with mock.patch.object(correct, "call_claude", return_value="<<<TEXT>>>\n<<<ENDE>>>"):
+            with self.assertRaises(ClaudeError):
+                correct.solve("x")
+
+
+class TestModeApp(unittest.TestCase):
+    """Ablauf mit Attrappen: keine Fenster, keine Tasten, keine echte Zwischenablage."""
+
+    def setUp(self):
+        for target in (mock.patch.object(app, "log"), mock.patch.object(app, "app_icon"),
+                       mock.patch.object(app.time, "sleep"), mock.patch.object(app, "plat")):
+            target.start()
+            self.addCleanup(target.stop)
+        app.plat.missing_permissions.return_value = []
+        self.a = mock.Mock(settings=Settings(test_mode=True), busy=False)
+        for name in ("notify", "warn", "show_tip", "on_hotkey", "_start_task", "_finish_task"):
+            setattr(self.a, name, getattr(app.App, name).__get__(self.a))
+        self.clip = self.a.qapp.clipboard.return_value
+
+    def test_no_messages_but_log(self):
+        self.a.notify("n")
+        self.a.show_tip("t")
+        self.a.warn("Problem")
+        self.a.tray.showMessage.assert_not_called()
+        self.a.tip.show_text.assert_not_called()
+        self.assertIn("Problem", app.log.call_args.args[0])
+
+    def test_messages_without_test_mode(self):
+        self.a.settings.test_mode = False
+        self.a.notify("n")
+        self.a.warn("w")
+        self.a.show_tip("t")
+        self.assertEqual(self.a.tray.showMessage.call_count, 2)
+        self.a.tip.show_text.assert_called_once()
+
+    def test_task_ignored_without_test_mode(self):
+        self.a.settings.test_mode = False
+        self.a.on_hotkey("task")
+        self.a._copy_selection.assert_not_called()
+        self.assertFalse(self.a.busy)
+
+    def test_task_start_restores_clipboard(self):
+        self.a._copy_selection.return_value = "Aufgabe"
+        self.a.on_hotkey("task")
+        self.clip.setMimeData.assert_called_once_with(self.a._clip_backup.return_value)
+        self.a._run.assert_called_once()
+        self.assertTrue(self.a.busy)
+        app.plat.office_kind.assert_not_called()
+
+    def test_task_without_selection(self):
+        self.a._copy_selection.return_value = ""
+        self.a.on_hotkey("task")
+        self.a._run.assert_not_called()
+        self.assertFalse(self.a.busy)
+
+    def test_task_copy_error_restores_clipboard(self):
+        self.a._copy_selection.side_effect = OSError("x")
+        self.a.on_hotkey("task")
+        self.clip.setMimeData.assert_called_once()
+        self.assertFalse(self.a.busy)
+
+    def test_task_success_keeps_solution_and_never_pastes(self):
+        self.a._set_clip.return_value = True
+        self.a._finish_task({"result": "42", "count": -1, "error": ""})
+        self.a._set_clip.assert_called_once_with("42")
+        self.clip.setMimeData.assert_not_called()
+        app.plat.send_paste.assert_not_called()
+
+    def test_task_error_leaves_clipboard(self):
+        self.a._finish_task({"result": None, "count": -1, "error": "Timeout"})
+        self.a._set_clip.assert_not_called()
+        self.clip.setMimeData.assert_not_called()
+        self.a.tray.showMessage.assert_not_called()
+
+    def test_task_clipboard_failure_restores(self):
+        self.a._set_clip.return_value = False
+        self.a._finish_task({"result": "42", "count": -1, "error": ""})
+        self.clip.setMimeData.assert_called_once_with(self.a._clip_backup.return_value)
+
+    def test_missing_permission_asks_only_without_test_mode(self):
+        app.plat.missing_permissions.return_value = ["accessibility"]
+        self.a.on_hotkey("task")
+        self.a.ask_permissions.assert_not_called()
+        self.a.settings.test_mode = False
+        self.a.on_hotkey("claude")
+        self.a.ask_permissions.assert_called_once()
 
 
 class WordEdits(unittest.TestCase):

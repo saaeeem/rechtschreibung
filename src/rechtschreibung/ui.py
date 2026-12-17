@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QFor
 from . import APP_NAME, APP_TITLE
 from . import languagetool as lt
 from .claude import find_claude
-from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, Settings
+from .config import DEFAULT_HK_CLAUDE, DEFAULT_HK_LT, DEFAULT_HK_TASK, Settings, check_hotkeys
 from .i18n import tr
 from .languages import CORR_LANGS, UI_LANGS, lang_name
 from .paths import is_installed_copy
@@ -200,6 +200,13 @@ class SettingsDialog(QDialog):
         nl.addWidget(self.cb_auto)
         lay.addWidget(notif)
 
+        # Testmodus: keine Einblendungen, dafuer die Taste «Aufgabe an Claude»
+        self.cb_test, self.hk_task = self._engine(lay, tr("testMode"), tr("useTest"), s.test_mode, s.hk_task,
+                                                  tr("testInfo"), tr("taskKey"))
+        for cb in (self.cb_tray, self.cb_tip):
+            cb.setDisabled(s.test_mode)
+            self.cb_test.toggled.connect(cb.setDisabled)
+
         info = QLabel(tr("privacy") + "\n\n" + APP_NAME)
         info.setStyleSheet("color: #8A8A8A; font-size: 8pt;")
         lay.addWidget(info)
@@ -237,10 +244,11 @@ class SettingsDialog(QDialog):
         ok.clicked.connect(self._save)
         cancel.clicked.connect(self.reject)
         reset.clicked.connect(lambda: (self.hk_claude.setKeySequence(QKeySequence(DEFAULT_HK_CLAUDE)),
-                                       self.hk_lt.setKeySequence(QKeySequence(DEFAULT_HK_LT))))
+                                       self.hk_lt.setKeySequence(QKeySequence(DEFAULT_HK_LT)),
+                                       self.hk_task.setKeySequence(QKeySequence(DEFAULT_HK_TASK))))
         self.setMinimumWidth(500)
 
-    def _engine(self, lay, title, label, active, seq, extra=""):
+    def _engine(self, lay, title, label, active, seq, extra="", key_label=""):
         box = QGroupBox(title)
         bl = QVBoxLayout(box)
         cb = QCheckBox(label)
@@ -249,7 +257,7 @@ class SettingsDialog(QDialog):
         hk = QKeySequenceEdit(QKeySequence(seq))
         hk.setMaximumSequenceLength(1)
         hk.setClearButtonEnabled(True)
-        row.addWidget(QLabel(tr("hotkey") + ":"))
+        row.addWidget(QLabel((key_label or tr("hotkey")) + ":"))
         row.addWidget(hk, 1)
         bl.addWidget(cb)
         bl.addLayout(row)
@@ -257,6 +265,8 @@ class SettingsDialog(QDialog):
             e = QLabel(extra)
             e.setWordWrap(True)
             e.setStyleSheet("color: #8A8A8A; font-size: 8pt;")
+            e.ensurePolished()
+            e.setMinimumHeight(e.heightForWidth(440))   # sonst wird mehrzeiliger Text abgeschnitten
             bl.addWidget(e)
         hk.setEnabled(active)
         cb.toggled.connect(hk.setEnabled)
@@ -270,13 +280,11 @@ class SettingsDialog(QDialog):
     def _save(self):
         use_cl, use_lt = self.cb_claude.isChecked(), self.cb_lt.isChecked()
         c, l = self._seq(self.hk_claude), self._seq(self.hk_lt)
-        if not (use_cl and c) and not (use_lt and l):
-            return message(tr("needOne"), "warn", self)
-        if use_cl and use_lt and c and c == l:
-            return message(tr("diffKeys"), "warn", self)
-        for active, k in ((use_cl, c), (use_lt, l)):
-            if active and k and not any(m in k for m in ("Ctrl+", "Alt+", "Meta+")):
-                return message(tr("needMod", k), "warn", self)
+        test, t = self.cb_test.isChecked(), self._seq(self.hk_task)
+        problem = check_hotkeys(Settings(claude_active=use_cl, hk_claude=c, lt_active=use_lt, hk_lt=l,
+                                         test_mode=test, hk_task=t))
+        if problem:
+            return message(tr(*problem), "warn", self)
         # Gewaehlt, aber nicht installiert -> Einrichtungsassistent anbieten, sonst bleibt die Engine aus
         if use_cl and not find_claude():
             if self.open_setup and ask(tr("claudeSetupAsk"), self):
@@ -290,7 +298,10 @@ class SettingsDialog(QDialog):
             self.cb_lt.setChecked(False)
         if not (use_cl and c) and not (use_lt and l):
             return message(tr("needOne"), "warn", self)
+        if test and t and not find_claude():   # im Testmodus kaeme spaeter keine Meldung -> jetzt hinweisen
+            message(tr("taskNoClaude"), "warn", self)
         s = self.s
+        s.test_mode, s.hk_task = test, t
         s.ui_lang, s.corr_lang = self.ui_lang.currentData(), self.corr_lang.currentData()
         s.claude_active, s.hk_claude, s.lt_active, s.hk_lt = use_cl, c, use_lt, l
         s.show_tray, s.show_tip = self.cb_tray.isChecked(), self.cb_tip.isChecked()

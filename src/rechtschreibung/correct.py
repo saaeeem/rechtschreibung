@@ -5,7 +5,8 @@ import re
 
 from . import languagetool as lt
 from .textdiff import word_edits  # noqa: F401  (fuer Tests/Aufrufer)
-from .claude import ClaudeError, build_prompt, call_claude, extract_result
+from .claude import (TASK_EFFORT, TASK_TIMEOUT, ClaudeError, build_prompt, build_task_prompt, call_claude,
+                     extract_result)
 
 _SECTION = re.compile(r"(?s)<<<(\d+)>>>\r?\n?(.*?)(?=\r?\n?<<<\d+>>>|$)")
 
@@ -14,6 +15,14 @@ def text(engine: str, s: str, corr_lang: str, on_wait=None) -> tuple[str, int]:
     if engine == "lt":
         return lt.correct_text(s, corr_lang, on_wait)
     return extract_result(call_claude(s, build_prompt(corr_lang, " Keep all line breaks and blank lines exactly.")))
+
+
+def solve(task: str) -> tuple[str, int]:
+    """«Aufgabe an Claude» (Testmodus): Aufgabenstellung loesen, Rueckgabe (Loesung, -1)."""
+    res, _ = extract_result(call_claude(task, build_task_prompt(), timeout=TASK_TIMEOUT, effort=TASK_EFFORT))
+    if not res.strip():
+        raise ClaudeError("task-empty")
+    return res, -1
 
 
 def html(engine: str, frag: str, corr_lang: str, on_wait=None) -> tuple[str, int]:

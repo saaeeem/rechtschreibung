@@ -4,6 +4,7 @@ Ablauf einer Korrektur:
  - Word/Outlook: Absatz fuer Absatz direkt im Dokument ersetzen (COM), damit Aufzaehlungen,
    Absatzformate und Layout erhalten bleiben.
  - Ueberall sonst: kopieren -> (HTML oder Text) korrigieren -> pruefen -> einfuegen.
+ - «Aufgabe an Claude» (nur Testmodus): kopieren -> loesen -> Loesung nur in die Zwischenablage, nie einfuegen.
 Die Korrektur selbst laeuft im Hintergrund-Thread, alles mit Fenstern/Zwischenablage/COM im Haupt-Thread."""
 
 import os
@@ -55,6 +56,7 @@ def engine_name(engine: str) -> str:
 def error_text(e: Exception) -> str:
     key = str(e)
     return {"claude-missing": tr("claudeMissing"), "para-mismatch": tr("paraMismatch"),
+            "task-empty": tr("taskEmpty"),
             "lt-missing": tr("ltMissing"), "lt-nostart": tr("ltNoStart", lt.PORT)}.get(key, key)
 
 
@@ -133,12 +135,11 @@ class App(QObject):
         self._build_menu()
         self.hotkeys.unregister_all()
         self._failed = []
-        for name, active, seq in (("claude", s.claude_active, s.hk_claude), ("lt", s.lt_active, s.hk_lt)):
-            if active and seq:
-                ok = self.hotkeys.register(name, seq)
-                log(f"Tastenkombination {name} {seq}: {'ok' if ok else 'BELEGT'}")
-                if not ok:
-                    self._failed.append((name, seq))
+        for name, seq in config.active_hotkeys(s):
+            ok = self.hotkeys.register(name, seq)
+            log(f"Tastenkombination {name} {seq}: {'ok' if ok else 'BELEGT'}")
+            if not ok:
+                self._failed.append((name, seq))
         if self._failed:
             self.warn(tr("hkFail", "\n".join(f"{n}: {q}" for n, q in self._failed)))
             self._retry.start()   # z. B. laeuft noch die alte Version -> automatisch erneut versuchen
@@ -152,9 +153,19 @@ class App(QObject):
             threading.Thread(target=lt.stop_server, daemon=True).start()
         if not starting and is_installed_copy():
             self._integrate()
-        self.tray.setToolTip(f"{APP_NAME}\nClaude: {hk_label(s.hk_claude) if s.claude_active else tr('notUsed')}\n"
-                             f"LanguageTool: {hk_label(s.hk_lt) if s.lt_active else tr('notUsed')}\n"
-                             f"{tr('language')}: {s.corr_lang}")
+        self._update_tooltip()
+
+    def _update_tooltip(self):
+        """Tooltip des Tray-Symbols. Im Testmodus zusaetzlich eine Zeile dafuer und ✗ bei belegten Tasten,
+        weil dort keine Meldung erscheint. Windows zeigt hoechstens 127 Zeichen."""
+        s = self.settings
+        failed = {name for name, _ in self._failed} if s.test_mode else set()
+        mark = lambda name: " ✗" if name in failed else ""
+        test = f"{tr('testMode')}: {hk_label(s.hk_task)}{mark('task')}\n" if s.test_mode else ""
+        self.tray.setToolTip(
+            f"{APP_NAME}\nClaude: {hk_label(s.hk_claude) if s.claude_active else tr('notUsed')}{mark('claude')}\n"
+            f"LanguageTool: {hk_label(s.hk_lt) if s.lt_active else tr('notUsed')}{mark('lt')}\n"
+            f"{test}{tr('language')}: {s.corr_lang}")
 
     def _integrate(self):
         """Autostart und Startmenue-Eintrag (ersetzt die Verknuepfungen von v1)."""
@@ -173,6 +184,7 @@ class App(QObject):
             else:
                 still.append((name, seq))
         self._failed = still
+        self._update_tooltip()
         if not still:
             self._retry.stop()
 
@@ -297,9 +309,9 @@ class App(QObject):
             self.worker.message.emit(msg)
         threading.Thread(target=run, daemon=True).start()
 
-    # ---------- Einblendungen ----------
+    # ---------- Einblendungen (im Testmodus alle aus, Fehler stehen nur im Protokoll) ----------
     def notify(self, msg: str, title: str = APP_TITLE):
-        if self.settings.show_tray:
+        if self.settings.show_tray and not self.settings.test_mode:
             self.tray.showMessage(title, msg, app_icon(), 4000)
 
     def warn(self, msg: str):
@@ -307,11 +319,11 @@ class App(QObject):
         Wird immer ins Protokoll geschrieben."""
         log("Meldung: " + msg.replace("\n", " | ")[:300])
         self.tip.hide()
-        if self.settings.show_tray:
+        if self.settings.show_tray and not self.settings.test_mode:
             self.tray.showMessage(APP_TITLE, msg, QSystemTrayIcon.Warning, 10000)
 
     def show_tip(self, msg: str, ms: int = 0):
-        if self.settings.show_tip:
+        if self.settings.show_tip and not self.settings.test_mode:
             self.tip.show_text(msg, ms)
 
     def show_count(self, count: int):
@@ -365,16 +377,20 @@ class App(QObject):
     # ---------- Korrektur ----------
     def on_hotkey(self, engine: str):
         log(f"Tastenkombination ausgeloest: {engine} (busy={self.busy})")
-        if self.busy:
+        if self.busy or (engine == "task" and not self.settings.test_mode):
             return
         if plat.missing_permissions():   # macOS ohne Bedienungshilfen: Cmd+C/V kaemen nicht an
             log(f"Berechtigung fehlt: {plat.missing_permissions()}")
             self.warn(tr("axMissing"))
-            self.ask_permissions()
+            if not self.settings.test_mode:   # Testmodus: nur beim Start fragen
+                self.ask_permissions()
             return
         self.busy = True
         try:
             plat.wait_modifiers_released()
+            if engine == "task":
+                self._start_task()
+                return
             hwnd = plat.foreground_window()
             kind = plat.office_kind(hwnd)
             if kind and self._start_office(engine, kind):
@@ -424,6 +440,34 @@ class App(QObject):
         else:
             self._run(lambda: correct.text(engine, text, lang, self._lt_wait))
 
+    def _start_task(self):
+        """«Aufgabe an Claude»: Markierung kopieren und die Zwischenablage sofort wiederherstellen,
+        damit sie bei einem Fehler unveraendert ist. Auch in Word/Outlook ueber die Zwischenablage."""
+        saved = self._clip_backup()
+        try:
+            text = self._copy_selection()
+            time.sleep(0.3)   # Quellprogramm die Zwischenablage fertig schreiben lassen
+        finally:
+            self.qapp.clipboard().setMimeData(saved)
+        log(f"Aufgabe kopiert: {len(text)} Zeichen")
+        if not text.strip():
+            self.busy = False
+            return
+        self.job = {"mode": "task", "engine": "task"}
+        self._run(lambda: correct.solve(text))
+
+    def _finish_task(self, r: dict):
+        """Loesung nur in die Zwischenablage legen, nie einfuegen. Bei Fehlern bleibt die Zwischenablage, wie sie ist."""
+        if r["error"]:
+            self.warn(tr("engineErr", engine_name("task"), r["error"]))
+            return
+        saved = self._clip_backup()
+        if self._set_clip(r["result"]):
+            log(f"Aufgabe: Loesung in der Zwischenablage ({len(r['result'])} Zeichen)")
+        else:
+            self.qapp.clipboard().setMimeData(saved)
+            self.warn(tr("clipFail"))
+
     def _lt_wait(self):
         self.worker.status.emit(tr("ltStarting"))
 
@@ -445,6 +489,8 @@ class App(QObject):
             self.tip.hide()
             if job.get("mode") == "office":
                 self._finish_office(job, r)
+            elif job.get("mode") == "task":
+                self._finish_task(r)
             else:
                 self._finish_clip(job, r)
         except Exception as e:

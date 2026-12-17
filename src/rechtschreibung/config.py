@@ -19,6 +19,8 @@ def default_hotkeys(system: str = SYSTEM) -> tuple[str, str]:
 
 
 DEFAULT_HK_CLAUDE, DEFAULT_HK_LT = default_hotkeys()
+# «Aufgabe an Claude» (nur im Testmodus). Nicht E: Ctrl+Alt+E = AltGr+E = Eurozeichen auf der Schweizer Tastatur.
+DEFAULT_HK_TASK = "Meta+Alt+A" if SYSTEM == "macos" else "Ctrl+Alt+A"
 
 
 @dataclass
@@ -33,10 +35,33 @@ class Settings:
     show_tip: bool = True     # Hinweis neben dem Text
     autostart: bool = True    # mit dem System starten (nur die installierte Anwendung)
     start_menu: bool = True   # Startmenue-Eintrag (nur Windows, nur die installierte Anwendung)
+    test_mode: bool = False   # keine Meldungen/Einblendungen, dafuer Taste «Aufgabe an Claude»
+    hk_task: str = DEFAULT_HK_TASK
 
     def save(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
         CONFIG_FILE.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+
+
+def active_hotkeys(s: Settings) -> list[tuple[str, str]]:
+    """(Name, Tastenkombination) aller zu registrierenden Tasten. «task» nur im Testmodus."""
+    return [(name, seq) for name, active, seq in (("claude", s.claude_active, s.hk_claude),
+                                                  ("lt", s.lt_active, s.hk_lt),
+                                                  ("task", s.test_mode, s.hk_task)) if active and seq]
+
+
+def check_hotkeys(s: Settings) -> tuple[str, str] | None:
+    """Tasten vor dem Speichern pruefen: None = in Ordnung, sonst (Textschluessel, betroffene Taste)."""
+    keys = active_hotkeys(s)
+    if not any(name in ("claude", "lt") for name, _ in keys):
+        return "needOne", ""
+    seqs = [seq for _, seq in keys]
+    if len(set(seqs)) < len(seqs):
+        return "diffKeys", ""
+    for seq in seqs:
+        if not any(m in seq for m in ("Ctrl+", "Alt+", "Meta+")):
+            return "needMod", seq
+    return None
 
 
 def ahk_to_qt(hk: str) -> str:
