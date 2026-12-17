@@ -15,7 +15,8 @@ import time
 # Qt meldet sonst auf der Konsole jedes Mal, wenn ein anderes Programm die Zwischenablage kurz belegt
 os.environ.setdefault("QT_LOGGING_RULES", "qt.qpa.mime=false")
 
-from PySide6.QtCore import QLockFile, QMimeData, QObject, QProcess, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtCore import QBuffer, QLockFile, QMimeData, QObject, QProcess, Qt, QTimer, Signal  # noqa: E402
+from PySide6.QtGui import QImage  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon  # noqa: E402
 
 from . import APP_NAME, APP_TITLE  # noqa: E402
@@ -47,6 +48,35 @@ def log(msg: str) -> None:
 def clip_norm(s: str) -> str:
     """Text fuer Vergleiche normalisieren (Zeilenenden, geschuetzte Leerzeichen, Raender)."""
     return s.replace("\r\n", "\n").replace("\r", "\n").replace("\xa0", " ").strip(" \t\r\n")
+
+
+QT_IMAGE = "application/x-qt-image"
+MAX_IMAGE = 2000   # laengere Seite in Pixeln, groessere Bilder werden fuer Claude verkleinert
+
+
+def mime_copy(src: QMimeData) -> QMimeData:
+    """Kopie des Inhalts der Zwischenablage. Bilder separat: Ueber data() liefert Qt dafuer 0 Bytes,
+    ein kopierter Screenshot waere nach dem Wiederherstellen weg."""
+    copy = QMimeData()
+    for fmt in src.formats():
+        if fmt != QT_IMAGE:
+            copy.setData(fmt, src.data(fmt))
+    if src.hasImage():
+        copy.setImageData(src.imageData())
+    return copy
+
+
+def mime_png(md: QMimeData | None) -> bytes:
+    """Bild aus der Zwischenablage als PNG, b"" wenn keines vorhanden ist."""
+    img = md.imageData() if md and md.hasImage() else None
+    if not isinstance(img, QImage) or img.isNull():
+        return b""
+    if max(img.width(), img.height()) > MAX_IMAGE:
+        img = img.scaled(MAX_IMAGE, MAX_IMAGE, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+    buf = QBuffer()
+    buf.open(QBuffer.WriteOnly)
+    img.save(buf, "PNG")
+    return bytes(buf.data())
 
 
 def engine_name(engine: str) -> str:
@@ -334,10 +364,7 @@ class App(QObject):
 
     # ---------- Zwischenablage ----------
     def _clip_backup(self) -> QMimeData:
-        src, copy = self.qapp.clipboard().mimeData(), QMimeData()
-        for fmt in src.formats():
-            copy.setData(fmt, src.data(fmt))
-        return copy
+        return mime_copy(self.qapp.clipboard().mimeData())
 
     def _wait_clip_text(self, timeout: float = 1.0) -> str:
         end = time.time() + timeout
@@ -443,20 +470,27 @@ class App(QObject):
 
     def _start_task(self):
         """«Aufgabe an Claude»: Markierung kopieren und die Zwischenablage sofort wiederherstellen,
-        damit sie bei einem Fehler unveraendert ist. Auch in Word/Outlook ueber die Zwischenablage."""
+        damit sie bei einem Fehler unveraendert ist. Auch in Word/Outlook ueber die Zwischenablage.
+        Reihenfolge: markierter Text, sonst markiertes Bild, sonst Bild aus der Zwischenablage (Screenshot)."""
         saved = self._clip_backup()
+        png = old_png = b""
         try:
             text = self._copy_selection()
             time.sleep(0.3)   # Quellprogramm die Zwischenablage fertig schreiben lassen
+            if not text.strip():
+                png = mime_png(self.qapp.clipboard().mimeData())
+                old_png = b"" if png else mime_png(saved)
         finally:
             self.qapp.clipboard().setMimeData(saved)
-        log(f"Aufgabe kopiert: {len(text)} Zeichen")
-        if not text.strip():
+        source = "Markierung" if png else "Zwischenablage" if old_png else "keines"
+        png = png or old_png
+        log(f"Aufgabe kopiert: {len(text)} Zeichen, Bild: {source} ({len(png) // 1024} KB)")
+        if not text.strip() and not png:
             self.busy = False
             return
         self.job = {"mode": "task", "engine": "task"}
         lang = self.settings.corr_lang
-        self._run(lambda: correct.solve(text, lang))
+        self._run((lambda: correct.solve_image(png, lang)) if png else (lambda: correct.solve(text, lang)))
 
     def _finish_task(self, r: dict):
         """Loesung nur in die Zwischenablage legen, nie einfuegen. Bei Fehlern bleibt die Zwischenablage, wie sie ist."""

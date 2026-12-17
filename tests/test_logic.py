@@ -168,6 +168,28 @@ class TaskClaude(unittest.TestCase):
         self.assertNotIn("FEHLER", p)
         self.assertNotIn("\n", p)
 
+    def test_solve_image(self):
+        import base64
+        import json
+        out = '{"type":"system"}\nkein json\n' + json.dumps(
+            {"type": "result", "subtype": "success", "is_error": False, "result": "<<<TEXT>>>\n42\n<<<ENDE>>>"}) + "\n"
+        done = mock.Mock(returncode=0, stdout=out.encode(), stderr=b"")
+        with mock.patch.object(claude, "find_claude", return_value="claude"), \
+                mock.patch.object(claude.subprocess, "run", return_value=done) as run:
+            self.assertEqual(correct.solve_image(b"PNG", "de-CH"), ("42", -1))
+        args, kw = run.call_args.args[0], run.call_args.kwargs
+        self.assertEqual(args[args.index("--tools") + 1], "")
+        self.assertEqual(kw["timeout"], 300)
+        text, img = json.loads(kw["input"])["message"]["content"]
+        self.assertIn("attached image", text["text"])
+        self.assertEqual(base64.b64decode(img["source"]["data"]), b"PNG")
+
+    def test_parse_stream_errors(self):
+        for out in ("", '{"type":"assistant"}', '{"type":"result","is_error":true,"result":"Limit"}',
+                    '{"type":"result","is_error":false,"result":""}'):
+            with self.assertRaises(ClaudeError):
+                claude.parse_stream(out)
+
     def test_split_length(self):
         for task, want in ((r"Was ist Strom? \S2", ("Was ist Strom?", {"S": 2})),
                            (r"\w50 Was ist Strom?", ("Was ist Strom?", {"W": 50})),
@@ -230,8 +252,58 @@ class TestModeApp(unittest.TestCase):
         self.assertTrue(self.a.busy)
         app.plat.office_kind.assert_not_called()
 
+    @staticmethod
+    def mime(w=0, h=0):
+        from PySide6.QtCore import QMimeData
+        from PySide6.QtGui import QImage
+        md = QMimeData()
+        if w:
+            img = QImage(w, h, QImage.Format_RGB32)
+            img.fill(0x112233)
+            md.setImageData(img)
+        return md
+
+    def test_clipboard_backup_keeps_image_and_text(self):
+        src = self.mime(40, 30)
+        src.setText("abc")
+        copy = app.mime_copy(src)
+        self.assertEqual((copy.text(), copy.imageData().width()), ("abc", 40))
+        self.assertFalse(app.mime_copy(self.mime()).hasImage())
+
+    def test_png(self):
+        from PySide6.QtGui import QImage
+        self.assertEqual(app.mime_png(self.mime()), b"")
+        self.assertEqual(app.mime_png(None), b"")
+        img = QImage.fromData(app.mime_png(self.mime(4000, 1000)))
+        self.assertEqual((img.width(), img.height()), (2000, 500))   # verkleinert
+
+    def start_with(self, text, selected, saved):
+        """Aufgabe starten; Rueckgabe: Breite des gesendeten Bildes, "Text" oder None (nichts gesendet)."""
+        self.a.busy = False
+        self.a._run.reset_mock()
+        self.a._copy_selection.return_value = text
+        self.clip.mimeData.return_value, self.a._clip_backup.return_value = selected, saved
+        self.a.on_hotkey("task")
+        if not self.a._run.called:
+            return None
+        with mock.patch.object(correct, "solve", return_value="Text"), \
+                mock.patch.object(correct, "solve_image", side_effect=lambda png, lang: png):
+            res = self.a._run.call_args.args[0]()
+        if res == "Text":
+            return res
+        from PySide6.QtGui import QImage
+        return QImage.fromData(res).width()
+
+    def test_task_source_order(self):
+        none, sel, old = self.mime(), self.mime(50, 50), self.mime(70, 70)
+        self.assertEqual(self.start_with("Aufgabe", sel, old), "Text")   # Text geht vor
+        self.assertEqual(self.start_with("", sel, old), 50)              # markiertes Bild
+        self.assertEqual(self.start_with("", none, old), 70)             # Screenshot in der Zwischenablage
+        self.assertIsNone(self.start_with("", none, none))
+
     def test_task_without_selection(self):
         self.a._copy_selection.return_value = ""
+        self.clip.mimeData.return_value = self.a._clip_backup.return_value = self.mime()
         self.a.on_hotkey("task")
         self.a._run.assert_not_called()
         self.assertFalse(self.a.busy)

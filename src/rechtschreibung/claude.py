@@ -1,5 +1,7 @@
 """Korrektur mit der Claude Code CLI (claude -p), Prompt und Auswertung der Antwort."""
 
+import base64
+import json
 import os
 import re
 import shutil
@@ -39,13 +41,15 @@ def split_length(task: str) -> tuple[str, dict[str, int]]:
     return (_LENGTH.sub("", task).strip() if found else task), found
 
 
-def build_task_prompt(corr_lang: str, length: dict[str, int] | None = None) -> str:
-    """Prompt fuer «Aufgabe an Claude»: Der Text ueber stdin ist die Aufgabenstellung."""
+def build_task_prompt(corr_lang: str, length: dict[str, int] | None = None, image: bool = False) -> str:
+    """Prompt fuer «Aufgabe an Claude»: Der Text ueber stdin bzw. das Bild ist die Aufgabenstellung."""
+    source = ("The attached image shows a task (e.g. a question, exercise or diagram)." if image
+              else "The input text is a task.")
     l = BY_CODE[corr_lang]
     names = {"S": "sentence", "W": "word"}
     parts = [f"{n} {names[k]}{'' if n == 1 else 's'}" for k, n in (length or {}).items()]
     size = f"The solution must be about {' and about '.join(parts)} long in total. " if parts else ""
-    return ("The input text is a task. Solve it and output only the solution, ready to be pasted. "
+    return (source + " Solve it and output only the solution, ready to be pasted. "
             f"Write the solution in {l.name_en} ({l.code}), whatever language the task is written in, "
             f"unless the task explicitly asks for another language. {l.rule} " + size +
             "No introduction, no explanations, no comments about the solution, no repetition of the task. "
@@ -102,17 +106,54 @@ class ClaudeError(Exception):
     pass
 
 
-def call_claude(text: str, prompt: str, timeout: int = 120, model: str = "sonnet", effort: str = "low") -> str:
+def _run_claude(args: list[str], data: bytes, timeout: int, model: str, effort: str) -> subprocess.CompletedProcess:
     exe = find_claude()
     if not exe:
         raise ClaudeError("claude-missing")
     cwd = Path(tempfile.gettempdir()) / "rs_claude"
     cwd.mkdir(exist_ok=True)
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
-    r = subprocess.run(
-        [exe, "-p", prompt, "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config",
+    return subprocess.run(
+        [exe, "-p", *args, "--model", model, "--effort", effort, "--tools", "", "--strict-mcp-config",
          "--setting-sources", "", "--no-session-persistence"],
-        input=text.encode("utf-8"), capture_output=True, cwd=cwd, timeout=timeout, creationflags=flags)
+        input=data, capture_output=True, cwd=cwd, timeout=timeout, creationflags=flags)
+
+
+def image_message(png: bytes, prompt: str) -> bytes:
+    """Eine Benutzernachricht mit Prompt und Bild im Format stream-json (eine Zeile)."""
+    content = [{"type": "text", "text": prompt},
+               {"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                            "data": base64.b64encode(png).decode("ascii")}}]
+    return (json.dumps({"type": "user", "message": {"role": "user", "content": content}}) + "\n").encode("ascii")
+
+
+def parse_stream(out: str) -> str:
+    """Antworttext aus der Ausgabe von --output-format stream-json (Zeile mit type=result)."""
+    for line in reversed(out.splitlines()):
+        try:
+            d = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(d, dict) and d.get("type") == "result":
+            res = str(d.get("result") or "").strip()
+            if d.get("is_error") or not res:
+                raise ClaudeError(f"{d.get('subtype', 'error')}: {res[:500]}")
+            return res
+    raise ClaudeError("task-empty")
+
+
+def call_claude_image(png: bytes, prompt: str, timeout: int, effort: str, model: str = "sonnet") -> str:
+    """Wie call_claude, aber mit einem Bild. Es geht ueber stdin, ohne Temp-Datei und ohne Werkzeuge."""
+    r = _run_claude(["--input-format", "stream-json", "--output-format", "stream-json", "--verbose"],
+                    image_message(png, prompt), timeout, model, effort)
+    out = r.stdout.decode("utf-8", "replace")
+    if r.returncode != 0 and '"type":"result"' not in out:
+        raise ClaudeError(f"Exit {r.returncode}: {r.stderr.decode('utf-8', 'replace').strip()[:500]}")
+    return parse_stream(out)
+
+
+def call_claude(text: str, prompt: str, timeout: int = 120, model: str = "sonnet", effort: str = "low") -> str:
+    r = _run_claude([prompt], text.encode("utf-8"), timeout, model, effort)
     out = r.stdout.decode("utf-8", "replace").rstrip("\r\n")
     if r.returncode != 0 or not out.strip():
         err = (out or r.stderr.decode("utf-8", "replace")).strip()

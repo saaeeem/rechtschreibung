@@ -6,7 +6,7 @@ import re
 from . import languagetool as lt
 from .textdiff import word_edits  # noqa: F401  (fuer Tests/Aufrufer)
 from .claude import (TASK_EFFORT, TASK_TIMEOUT, ClaudeError, build_prompt, build_task_prompt, call_claude,
-                     extract_result, split_length)
+                     call_claude_image, extract_result, split_length)
 
 _SECTION = re.compile(r"(?s)<<<(\d+)>>>\r?\n?(.*?)(?=\r?\n?<<<\d+>>>|$)")
 
@@ -22,6 +22,14 @@ def solve(task: str, corr_lang: str) -> tuple[str, int]:
     Laengenangaben (\S2, \W50) kommen in den Prompt statt in die Aufgabe."""
     task, length = split_length(task)
     res, _ = extract_result(call_claude(task, build_task_prompt(corr_lang, length), timeout=TASK_TIMEOUT, effort=TASK_EFFORT))
+    if not res.strip():
+        raise ClaudeError("task-empty")
+    return res, -1
+
+
+def solve_image(png: bytes, corr_lang: str) -> tuple[str, int]:
+    """Wie solve, die Aufgabe steht auf einem Bild (PNG)."""
+    res, _ = extract_result(call_claude_image(png, build_task_prompt(corr_lang, image=True), TASK_TIMEOUT, TASK_EFFORT))
     if not res.strip():
         raise ClaudeError("task-empty")
     return res, -1
