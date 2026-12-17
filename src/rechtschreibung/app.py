@@ -454,7 +454,8 @@ class App(QObject):
             self.busy = False
             return
         self.job = {"mode": "task", "engine": "task"}
-        self._run(lambda: correct.solve(text))
+        lang = self.settings.corr_lang
+        self._run(lambda: correct.solve(text, lang))
 
     def _finish_task(self, r: dict):
         """Loesung nur in die Zwischenablage legen, nie einfuegen. Bei Fehlern bleibt die Zwischenablage, wie sie ist."""

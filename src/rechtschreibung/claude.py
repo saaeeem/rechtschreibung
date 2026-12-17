@@ -28,10 +28,26 @@ TASK_EFFORT = "medium"
 TASK_TIMEOUT = 300
 
 
-def build_task_prompt() -> str:
+# Laengenangabe in der Aufgabe: \S2 = ca. 2 Saetze, \W50 = ca. 50 Woerter. Nur als eigenes Wort,
+# damit Pfade wie C:\S2\x unberuehrt bleiben.
+_LENGTH = re.compile(r"[ \t]*(?<!\S)\\([SW])([1-9]\d{0,3})(?![\w\\/])", re.IGNORECASE)
+
+
+def split_length(task: str) -> tuple[str, dict[str, int]]:
+    r"""'Was ist Strom? \S2' -> ('Was ist Strom?', {'S': 2}). Bei mehreren gleichen gilt die letzte."""
+    found = {m.group(1).upper(): int(m.group(2)) for m in _LENGTH.finditer(task)}
+    return (_LENGTH.sub("", task).strip() if found else task), found
+
+
+def build_task_prompt(corr_lang: str, length: dict[str, int] | None = None) -> str:
     """Prompt fuer «Aufgabe an Claude»: Der Text ueber stdin ist die Aufgabenstellung."""
+    l = BY_CODE[corr_lang]
+    names = {"S": "sentence", "W": "word"}
+    parts = [f"{n} {names[k]}{'' if n == 1 else 's'}" for k, n in (length or {}).items()]
+    size = f"The solution must be about {' and about '.join(parts)} long in total. " if parts else ""
     return ("The input text is a task. Solve it and output only the solution, ready to be pasted. "
-            "Use the language of the task unless it asks for another one. "
+            f"Write the solution in {l.name_en} ({l.code}), whatever language the task is written in, "
+            f"unless the task explicitly asks for another language. {l.rule} " + size +
             "No introduction, no explanations, no comments about the solution, no repetition of the task. "
             "Plain text without Markdown formatting and without code fences, unless the task asks for them. "
             "Answer format: first line <<<TEXT>>>, then only the solution, then a separate line <<<ENDE>>>. Nothing else.")

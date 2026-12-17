@@ -141,9 +141,9 @@ class TaskClaude(unittest.TestCase):
         return res, run.call_args.args[0], run.call_args.kwargs
 
     def test_solve(self):
-        res, args, kw = self.call_args(lambda: correct.solve("Was ist 6 mal 7?"))
+        res, args, kw = self.call_args(lambda: correct.solve("Was ist 6 mal 7? \\S2", "de-CH"))
         self.assertEqual(res, ("42", -1))
-        self.assertEqual(args[2], claude.build_task_prompt())
+        self.assertEqual(args[2], claude.build_task_prompt("de-CH", {"S": 2}))
         self.assertEqual(args[args.index("--effort") + 1], "medium")
         self.assertEqual(args[args.index("--tools") + 1], "")    # Claude darf nichts ausfuehren
         self.assertEqual(kw["timeout"], 300)
@@ -157,19 +157,33 @@ class TaskClaude(unittest.TestCase):
         self.assertEqual(kw["timeout"], 120)
 
     def test_prompt(self):
-        p = claude.build_task_prompt()
+        p = claude.build_task_prompt("de-CH")
+        self.assertIn("German (Switzerland) (de-CH)", p)
+        self.assertIn("always write ss", p)
+        self.assertNotIn("must be about", p)                     # ohne Angabe keine Laengenvorgabe
+        self.assertIn("about 1 sentence long", claude.build_task_prompt("fr-CH", {"S": 1}))
+        self.assertIn("about 2 sentences and about 50 words long", claude.build_task_prompt("en-US", {"S": 2, "W": 50}))
         for part in ("<<<TEXT>>>", "<<<ENDE>>>", "only the solution", "no explanations"):
             self.assertIn(part, p)
         self.assertNotIn("FEHLER", p)
         self.assertNotIn("\n", p)
 
+    def test_split_length(self):
+        for task, want in ((r"Was ist Strom? \S2", ("Was ist Strom?", {"S": 2})),
+                           (r"\w50 Was ist Strom?", ("Was ist Strom?", {"W": 50})),
+                           ("Was ist Strom?\n\\S3\nKurz.", ("Was ist Strom?\n\nKurz.", {"S": 3})),
+                           (r"Was \S2 ist \S4 Strom? \W30", ("Was ist Strom?", {"S": 4, "W": 30}))):
+            self.assertEqual(claude.split_length(task), want)
+        for task in (r"Pfad C:\S2\x und C:\W50", r"\S2\x", r"\S0", r"\S", r"\S2x", r"\Z2", " Text "):
+            self.assertEqual(claude.split_length(task), (task, {}))   # unveraendert
+
     def test_explanations_dropped_and_empty_is_error(self):
         out = "Gerne:\n<<<TEXT>>>\nZeile 1\n\nZeile 2\n<<<ENDE>>>\nErklaerung"
         with mock.patch.object(correct, "call_claude", return_value=out):
-            self.assertEqual(correct.solve("x")[0], "Zeile 1\n\nZeile 2")
+            self.assertEqual(correct.solve("x", "de-CH")[0], "Zeile 1\n\nZeile 2")
         with mock.patch.object(correct, "call_claude", return_value="<<<TEXT>>>\n<<<ENDE>>>"):
             with self.assertRaises(ClaudeError):
-                correct.solve("x")
+                correct.solve("x", "de-CH")
 
 
 class TestModeApp(unittest.TestCase):

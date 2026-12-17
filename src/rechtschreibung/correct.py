@@ -6,7 +6,7 @@ import re
 from . import languagetool as lt
 from .textdiff import word_edits  # noqa: F401  (fuer Tests/Aufrufer)
 from .claude import (TASK_EFFORT, TASK_TIMEOUT, ClaudeError, build_prompt, build_task_prompt, call_claude,
-                     extract_result)
+                     extract_result, split_length)
 
 _SECTION = re.compile(r"(?s)<<<(\d+)>>>\r?\n?(.*?)(?=\r?\n?<<<\d+>>>|$)")
 
@@ -17,9 +17,11 @@ def text(engine: str, s: str, corr_lang: str, on_wait=None) -> tuple[str, int]:
     return extract_result(call_claude(s, build_prompt(corr_lang, " Keep all line breaks and blank lines exactly.")))
 
 
-def solve(task: str) -> tuple[str, int]:
-    """«Aufgabe an Claude» (Testmodus): Aufgabenstellung loesen, Rueckgabe (Loesung, -1)."""
-    res, _ = extract_result(call_claude(task, build_task_prompt(), timeout=TASK_TIMEOUT, effort=TASK_EFFORT))
+def solve(task: str, corr_lang: str) -> tuple[str, int]:
+    r"""«Aufgabe an Claude» (Testmodus): Aufgabenstellung in der Korrektursprache loesen, Rueckgabe (Loesung, -1).
+    Laengenangaben (\S2, \W50) kommen in den Prompt statt in die Aufgabe."""
+    task, length = split_length(task)
+    res, _ = extract_result(call_claude(task, build_task_prompt(corr_lang, length), timeout=TASK_TIMEOUT, effort=TASK_EFFORT))
     if not res.strip():
         raise ClaudeError("task-empty")
     return res, -1

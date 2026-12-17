@@ -11,7 +11,7 @@
 #
 # Optionen (vor dem Befehl im selben Fenster setzen):
 #   $env:RS_NO_CLAUDE = '1'     Claude ist im Assistenten nicht vorausgewaehlt
-#   $env:RS_TAG = 'v2.1.4'      bestimmtes Release statt des neusten (z. B. Vorabversion zum Testen)
+#   $env:RS_TAG = 'v2.1.5'      bestimmtes Release statt des neusten (z. B. Vorabversion zum Testen)
 #
 # Nutzung auf eigene Gefahr, ohne Gewaehr (siehe LICENSE im Repository).
 
