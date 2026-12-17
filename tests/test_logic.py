@@ -160,6 +160,33 @@ class Misc(unittest.TestCase):
         self.assertEqual(updater.sibling(Path("/x/Rechtschreibung.exe"), "old").name, "Rechtschreibung.old.exe")
         self.assertEqual(updater.sibling(Path("/x/Rechtschreibung.app"), "new").name, "Rechtschreibung.new.app")
 
+    def test_pick_prerelease(self):
+        def rel(tag, pre=True, draft=False, assets=("update.json", "Rechtschreibung.exe")):
+            return {"tag_name": tag, "prerelease": pre, "draft": draft, "assets": [{"name": a} for a in assets]}
+        rels = [rel("v9.0", pre=False),                  # normale Version: nicht hier
+                rel("v9.2", draft=True),                 # Entwurf: nie
+                rel("v9.3", assets=("x.zip",)),          # ohne update.json: nicht installierbar
+                rel("v9.1"), rel("v9.1.1"), rel("v1.0")]  # v1.0 aelter als installiert
+        self.assertEqual(updater.pick_prerelease(rels), "v9.1.1")
+        self.assertIsNone(updater.pick_prerelease([rel("v1.0"), rel("v9.0", pre=False)]))
+        self.assertIsNone(updater.pick_prerelease([]))
+        self.assertIsNone(updater.pick_prerelease(None))
+
+    def test_latest_prerelease_checks_manifest(self):
+        sha = "c" * 64
+        rels = [{"tag_name": "v9.1", "prerelease": True, "assets": [{"name": "update.json"}]}]
+        man = {"version": "v9.1", "assets": {"windows": {"file": "Rechtschreibung.exe", "sha256": sha}}}
+        import json as _j
+
+        def fake(url, timeout):
+            return _j.dumps(rels if "api.github.com" in url else man).encode()
+        with mock.patch.object(updater, "_get", side_effect=fake):
+            self.assertEqual(updater.latest_prerelease("windows")[0], "v9.1")
+            self.assertIsNone(updater.latest_prerelease("linux"))
+        man["version"] = "v9.0"   # update.json passt nicht zum Tag -> nichts installieren
+        with mock.patch.object(updater, "_get", side_effect=fake):
+            self.assertIsNone(updater.latest_prerelease("windows"))
+
 
 # ====================================================================
 # Plattformen (laufen auf Windows und macOS, ohne Tastendruck oder Fenster)

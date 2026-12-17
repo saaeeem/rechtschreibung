@@ -73,6 +73,8 @@ Im Einstellungsfenster wählbar:
 - **Claude und LanguageTool** einzeln ein- oder ausschalten, je mit eigener Tastenkombination
 - **Einblendungen** einzeln ausschalten: Meldungen unten rechts (Ergebnis und Fehlermeldungen) und Hinweise neben dem Text
 - **Mit Windows starten** bzw. **Beim Anmelden starten** (macOS)
+- **Vorabversion installieren …**: sucht die neuste Vorabversion (Pre-release) und installiert sie nach Rückfrage (nur die installierte Anwendung). Das automatische Update bleibt bei den normalen Versionen.
+- **Neu starten**: beendet die Anwendung und startet sie neu.
 - **Komponenten …**: öffnet den Assistenten «Einrichten» (Claude Code und LanguageTool nachinstallieren, LanguageTool entfernen, Startmenü-Eintrag)
 - Alle Fenster im **Darkmode**
 
@@ -195,7 +197,7 @@ Selbsttest der gebauten Anwendung, ohne Fenster und ohne Tastendruck: `Rechtschr
 - **Versionsschema:** Name `saaeeem-rechtschreibung_v<Haupt>.<Neben>-<Jahr>`, Tag `v<Haupt>.<Neben>`, für kleine Korrekturen auch `v<Haupt>.<Neben>.<Fix>` (z. B. `v2.1.1`). `APP_VERSION` (und bei Jahreswechsel `APP_YEAR`) in `src/rechtschreibung/__init__.py` **vor jedem Release erhöhen**.
 - **Veröffentlichen:** `APP_VERSION` erhöhen, pushen, Tag setzen, den Entwurf auf GitHub prüfen und **Publish release**. Ein Push allein verteilt nichts.
 - **Rückgängig machen:** ein neues Release mit höherer Nummer und dem alten Stand veröffentlichen.
-- **Vorabversion testen:** Ein als *Pre-release* veröffentlichtes Release zählt nicht als «latest». Installierte Geräte aktualisieren sich darauf nicht, installieren lässt es sich aber gezielt: `curl -fsSL …/releases/download/v2.1/Einrichten.sh | bash -s v2.1`.
+- **Vorabversion testen:** Ein als *Pre-release* veröffentlichtes Release zählt nicht als «latest». Installierte Geräte aktualisieren sich darauf nicht. Installieren lässt es sich im Einstellungsfenster mit **«Vorabversion installieren …»** (`updater.latest_prerelease`: GitHub-API `releases`, neuste Pre-release ohne Entwurf mit `update.json`, neuer als `APP_VERSION`, Tag muss zur Version in `update.json` passen, SHA-256 wie beim Update, dann Neustart mit `--updated`) oder gezielt: `curl -fsSL …/releases/download/v2.1/Einrichten.sh | bash -s v2.1`.
 - **Signieren und Notarisieren (macOS, nicht eingerichtet):** Ohne Apple-Zertifikat ist die App nur ad hoc signiert. Folgen: Gatekeeper warnt beim Öffnen eines Browser-Downloads, und nach jedem Update muss Bedienungshilfen evtl. neu erteilt werden. Abhilfe: Apple Developer Program (ca. 99 USD pro Jahr), Zertifikat «Developer ID Application» und App-spezifisches Passwort als GitHub-Secrets, im Workflow `codesign --options runtime` + `xcrun notarytool submit --wait` + `stapler`. Aufwand ca. ein halber Tag. Danach keine Gatekeeper-Warnung, und die Berechtigung bleibt bei Updates erhalten.
 
 ## Bei Änderungen beachten

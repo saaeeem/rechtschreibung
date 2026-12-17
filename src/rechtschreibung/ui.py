@@ -156,10 +156,11 @@ class TipWindow(QLabel):
 class SettingsDialog(QDialog):
     """open_setup: oeffnet den Einrichtungsassistenten (Komponenten installieren/entfernen)."""
 
-    def __init__(self, s: Settings, open_setup=None):
+    def __init__(self, s: Settings, open_setup=None, on_prerelease=None, on_restart=None):
         super().__init__(None, Qt.WindowStaysOnTopHint)
         self.s = s
         self.open_setup = open_setup
+        self.on_prerelease, self.on_restart = on_prerelease, on_restart
         self.setWindowTitle(f"{APP_TITLE} – {tr('settings')}")
         self.setWindowIcon(app_icon())
         lay = QVBoxLayout(self)
@@ -217,6 +218,22 @@ class SettingsDialog(QDialog):
         btns.addStretch()
         btns.addWidget(cancel)
         lay.addLayout(btns)
+        # Programm: Vorabversion und Neustart (ohne die Einstellungen zu speichern)
+        if on_prerelease or on_restart:
+            prog = QHBoxLayout()
+            if on_prerelease:
+                pre = QPushButton(tr("preBtn"))
+                pre.setToolTip(tr("preTip"))
+                pre.setEnabled(is_installed_copy())
+                pre.clicked.connect(lambda: self._close_then(self.on_prerelease))
+                prog.addWidget(pre)
+            if on_restart:
+                rs = QPushButton(tr("restartBtn"))
+                rs.setToolTip(tr("restartTip"))
+                rs.clicked.connect(lambda: self._close_then(self.on_restart))
+                prog.addWidget(rs)
+            prog.addStretch()
+            lay.addLayout(prog)
         ok.clicked.connect(self._save)
         cancel.clicked.connect(self.reject)
         reset.clicked.connect(lambda: (self.hk_claude.setKeySequence(QKeySequence(DEFAULT_HK_CLAUDE)),
@@ -280,6 +297,11 @@ class SettingsDialog(QDialog):
         s.autostart = self.cb_auto.isChecked()
         s.save()
         self.accept()
+
+    def _close_then(self, fn):
+        """Fenster schliessen (ohne Speichern), dann fn im Haupt-Thread ausfuehren."""
+        self.reject()
+        QTimer.singleShot(0, fn)
 
     def _to_setup(self):
         """Einstellungsfenster schliessen (ohne Speichern) und den Assistenten oeffnen."""

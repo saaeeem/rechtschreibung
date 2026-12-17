@@ -25,7 +25,7 @@ from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
 from .paths import DATA_DIR, SYSTEM, is_installed_copy, own_exe, own_target  # noqa: E402
 from .sysplat import plat  # noqa: E402
-from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, ask, hk_label  # noqa: E402
+from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, ask, hk_label, message  # noqa: E402
 
 UPDATE_DELAY_MS = 20_000   # nach dem Start, damit das Netzwerk bereit ist
 
@@ -63,6 +63,7 @@ class Worker(QObject):
     done = Signal(object)    # dict mit result/count/error
     status = Signal(str)     # Hinweis anzeigen (z. B. "LanguageTool wird gestartet")
     update = Signal(str)     # neue Version installiert -> neu starten
+    message = Signal(str)    # Meldung aus dem Hintergrund-Thread (z. B. Vorabversion fehlgeschlagen)
 
 
 class App(QObject):
@@ -84,8 +85,9 @@ class App(QObject):
         self._failed: list[tuple[str, str]] = []
         self.worker = Worker()
         self.worker.done.connect(self._finish)
-        self.worker.status.connect(lambda m: self.show_tip(m))
+        self.worker.status.connect(lambda m: self.show_tip(m) if m else self.tip.hide())
         self.worker.update.connect(self._restart_after_update)
+        self.worker.message.connect(lambda m: message(m, "warn", wait=False))
 
         self.tray = QSystemTrayIcon(app_icon())
         self.tray.activated.connect(lambda r: self.show_settings() if r == QSystemTrayIcon.DoubleClick else None)
@@ -181,7 +183,8 @@ class App(QObject):
         if getattr(self, "_wiz", None) and self._wiz.isVisible():
             self._wiz.activateWindow()
             return
-        self._dlg = SettingsDialog(self.settings, open_setup=self.show_setup)
+        self._dlg = SettingsDialog(self.settings, open_setup=self.show_setup,
+                                   on_prerelease=self.install_prerelease, on_restart=self.restart)
         plat.activate_app()   # macOS: Fenster sonst hinter anderen Programmen
         if self._dlg.exec():
             self.apply_settings()
@@ -235,13 +238,64 @@ class App(QObject):
             QTimer.singleShot(5000, lambda: self._restart_after_update(tag))
             return
         log(f"Neustart nach Update auf {tag}")
+        self._relaunch(["--updated"])
+
+    def restart(self):
+        """Knopf «Neu starten» im Einstellungsfenster: Anwendung beenden und neu starten."""
+        if self.busy:
+            QTimer.singleShot(2000, self.restart)
+            return
+        log("Neustart auf Wunsch")
+        self._relaunch(["--restarted"])
+
+    def _relaunch(self, args: list[str]):
+        """Neue Instanz starten (wartet bis 15 s auf die Sperre) und diese beenden."""
         self.hotkeys.unregister_all()
         self._lock.unlock()
-        # Neue Version als eigenstaendigen Prozess starten: ohne diese Variable uebernimmt sie den entpackten
-        # Temp-Ordner (_MEI...) der alten, und beim Beenden erscheint "Failed to remove temporary directory".
-        os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
-        QProcess.startDetached(str(own_exe()), ["--updated"])
+        exe = own_exe()
+        if exe:
+            # Neue Version als eigenstaendigen Prozess starten: ohne diese Variable uebernimmt sie den entpackten
+            # Temp-Ordner (_MEI...) der alten, und beim Beenden erscheint "Failed to remove temporary directory".
+            os.environ["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+            QProcess.startDetached(str(exe), args)
+        else:   # aus dem Quellcode: python -m rechtschreibung im Ordner src
+            src = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+            QProcess.startDetached(sys.executable, ["-m", "rechtschreibung", *args], src)
         self.qapp.quit()
+
+    def install_prerelease(self):
+        """Knopf «Vorabversion installieren …»: neuste Pre-release suchen, nach Rueckfrage laden, Pruefsumme
+        kontrollieren, einsetzen und neu starten. Das automatische Update bleibt bei «latest»."""
+        if not is_installed_copy():
+            message(tr("preDevOnly"), "warn")
+            return
+        try:
+            found = updater.latest_prerelease(plat.PLATFORM)
+        except Exception as e:
+            log(f"Vorabversion suchen: {e!r}")
+            message(tr("preErr", e.__class__.__name__), "warn")
+            return
+        if not found:
+            message(tr("preNone", updater.APP_VERSION))
+            return
+        tag, url, sha = found
+        if not ask(tr("preAsk", tag, updater.APP_VERSION)):
+            return
+        log(f"Vorabversion {tag} wird installiert")
+        self.show_tip(tr("preLoading", tag))
+
+        def run():
+            try:
+                if updater.download_and_swap(url, sha, own_target()):
+                    self.worker.update.emit(tag)
+                    return
+                msg = tr("preBad")
+            except Exception as e:
+                msg = tr("preErr", f"{e.__class__.__name__}: {e}")
+            log(f"Vorabversion {tag}: {msg}")
+            self.worker.status.emit("")
+            self.worker.message.emit(msg)
+        threading.Thread(target=run, daemon=True).start()
 
     # ---------- Einblendungen ----------
     def notify(self, msg: str, title: str = APP_TITLE):
@@ -466,7 +520,7 @@ def main():
     config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     lock = QLockFile(str(config.CONFIG_DIR / "app.lock"))
     # nach einem Update kurz warten, bis die alte Version beendet ist
-    if not lock.tryLock(15000 if "--updated" in sys.argv else 100):
+    if not lock.tryLock(15000 if ("--updated" in sys.argv or "--restarted" in sys.argv) else 100):
         return 0
     apply_dark(qapp)
     qapp.setWindowIcon(app_icon())

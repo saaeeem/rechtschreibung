@@ -50,6 +50,37 @@ def latest(platform: str, timeout: float = 15) -> tuple[str, str, str] | None:
     return parse_manifest(json.loads(_get(MANIFEST_URL, timeout).decode("utf-8")), platform)
 
 
+# ---------- Vorabversionen (nur auf Wunsch, Knopf im Einstellungsfenster) ----------
+RELEASES_API = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+
+
+def pick_prerelease(releases: list) -> str | None:
+    """Tag der neusten veroeffentlichten Vorabversion (Pre-release, kein Entwurf), die neuer ist als APP_VERSION.
+    Das automatische Update beim Start beachtet nur «latest» und bleibt davon unberuehrt."""
+    best = None
+    for r in releases or []:
+        if not isinstance(r, dict) or not r.get("prerelease") or r.get("draft"):
+            continue
+        tag = str(r.get("tag_name", ""))
+        names = {a.get("name") for a in r.get("assets") or [] if isinstance(a, dict)}
+        if "update.json" not in names or version_tuple(tag) <= version_tuple(APP_VERSION):
+            continue
+        if best is None or version_tuple(tag) > version_tuple(best):
+            best = tag
+    return best
+
+
+def latest_prerelease(platform: str, timeout: float = 15) -> tuple[str, str, str] | None:
+    """(Version, Download-URL, SHA-256) der neusten Vorabversion, None wenn keine neuere vorhanden ist.
+    Gleiche Pruefung wie beim normalen Update: update.json des Releases, SHA-256 beim Download."""
+    tag = pick_prerelease(json.loads(_get(RELEASES_API, timeout).decode("utf-8")))
+    if not tag:
+        return None
+    data = json.loads(_get(DOWNLOAD_URL.format(version=tag, file="update.json"), timeout).decode("utf-8"))
+    found = parse_manifest(data, platform)
+    return found if found and found[0] == tag else None
+
+
 def sibling(target: Path, tag: str) -> Path:
     """Rechtschreibung.exe -> Rechtschreibung.old.exe, Rechtschreibung.app -> Rechtschreibung.old.app"""
     return target.with_name(target.stem + "." + tag + target.suffix)
