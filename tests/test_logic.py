@@ -249,6 +249,20 @@ class TestModeApp(unittest.TestCase):
         self.clip.setMimeData.assert_not_called()
         app.plat.send_paste.assert_not_called()
 
+    def test_done_mark_only_on_success_and_if_enabled(self):
+        ok, bad = {"result": "42", "count": -1, "error": ""}, {"result": None, "count": -1, "error": "Timeout"}
+        self.assertTrue(self.a.settings.show_done)
+        self.a._set_clip.return_value = True
+        self.a._finish_task(bad)
+        self.a.done_mark.flash.assert_not_called()
+        self.a._finish_task(ok)
+        self.a.done_mark.flash.assert_called_once()
+        self.a._set_clip.return_value = False      # Zwischenablage nicht gesetzt -> kein Kaestchen
+        self.a._finish_task(ok)
+        self.a._set_clip.return_value, self.a.settings.show_done = True, False
+        self.a._finish_task(ok)
+        self.a.done_mark.flash.assert_called_once()
+
     def test_task_error_leaves_clipboard(self):
         self.a._finish_task({"result": None, "count": -1, "error": "Timeout"})
         self.a._set_clip.assert_not_called()

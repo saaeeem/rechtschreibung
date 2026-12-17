@@ -153,6 +153,33 @@ class TipWindow(QLabel):
             self._timer.start(ms)
 
 
+class DoneMark(QWidget):
+    """Kleines gruenes Kaestchen neben dem Mauszeiger: «Aufgabe an Claude» ist fertig (Testmodus).
+    Nimmt weder Fokus noch Mausklicks und verschwindet von selbst."""
+    SIZE, MS = 14, 2000
+
+    def __init__(self):
+        super().__init__(None, Qt.ToolTip | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
+                         | Qt.WindowDoesNotAcceptFocus | Qt.WindowTransparentForInput)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setFixedSize(self.SIZE, self.SIZE)
+        self._timer = QTimer(self, singleShot=True, interval=self.MS, timeout=self.hide)
+
+    def paintEvent(self, _event) -> None:
+        QPainter(self).fillRect(self.rect(), QColor("#2ECC40"))
+
+    def flash(self) -> None:
+        pos = QCursor.pos()
+        x, y = pos.x() + 16, pos.y() + 20
+        screen = QGuiApplication.screenAt(pos)
+        if screen:   # am Bildschirmrand nicht ausserhalb anzeigen
+            r = screen.geometry()
+            x, y = min(x, r.right() - self.SIZE), min(y, r.bottom() - self.SIZE)
+        self.move(x, y)
+        self.show()
+        self._timer.start()
+
+
 class SettingsDialog(QDialog):
     """open_setup: oeffnet den Einrichtungsassistenten (Komponenten installieren/entfernen)."""
 
@@ -203,6 +230,11 @@ class SettingsDialog(QDialog):
         # Testmodus: keine Einblendungen, dafuer die Taste «Aufgabe an Claude»
         self.cb_test, self.hk_task = self._engine(lay, tr("testMode"), tr("useTest"), s.test_mode, s.hk_task,
                                                   tr("testInfo"), tr("taskKey"))
+        self.cb_done = QCheckBox(tr("showDone"))
+        self.cb_done.setChecked(s.show_done)
+        self.cb_done.setEnabled(s.test_mode)
+        self.cb_test.toggled.connect(self.cb_done.setEnabled)
+        self.cb_test.parentWidget().layout().insertWidget(2, self.cb_done)   # unter das Tastenfeld
         for cb in (self.cb_tray, self.cb_tip):
             cb.setDisabled(s.test_mode)
             self.cb_test.toggled.connect(cb.setDisabled)
@@ -301,7 +333,7 @@ class SettingsDialog(QDialog):
         if test and t and not find_claude():   # im Testmodus kaeme spaeter keine Meldung -> jetzt hinweisen
             message(tr("taskNoClaude"), "warn", self)
         s = self.s
-        s.test_mode, s.hk_task = test, t
+        s.test_mode, s.hk_task, s.show_done = test, t, self.cb_done.isChecked()
         s.ui_lang, s.corr_lang = self.ui_lang.currentData(), self.corr_lang.currentData()
         s.claude_active, s.hk_claude, s.lt_active, s.hk_lt = use_cl, c, use_lt, l
         s.show_tray, s.show_tip = self.cb_tray.isChecked(), self.cb_tip.isChecked()

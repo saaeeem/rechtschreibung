@@ -29,6 +29,7 @@ TEXTS = {
     "diffKeys":      ("Die aktiven Tastenkombinationen müssen verschieden sein.", "The active key combinations must be different."),
     "testMode":      ("Testmodus", "Test mode"),
     "useTest":       ("Testmodus: keine Meldungen und Hinweise anzeigen", "Test mode: show no messages or hints"),
+    "showDone":      ("Grünes Kästchen neben dem Mauszeiger, wenn die Lösung bereit ist", "Green square next to the mouse pointer when the solution is ready"),
     "taskKey":       ("Aufgabe an Claude", "Task for Claude"),
     "testInfo":      ("Auch Fehler stehen dann nur im Protokoll (log.txt). «Aufgabe an Claude» sendet den markierten Text an Anthropic und legt die Lösung in die Zwischenablage, einfügen mit Ctrl+V. Antwort in der Korrektursprache. Länge in der Aufgabe angeben: \\S2 = ca. 2 Sätze, \\W50 = ca. 50 Wörter. Braucht Claude Code.",
                       "Errors are then only written to the log (log.txt). «Task for Claude» sends the selected text to Anthropic and puts the solution on the clipboard, paste it with Ctrl+V. Answers in the correction language. Set the length in the task: \\S2 = approx. 2 sentences, \\W50 = approx. 50 words. Requires Claude Code."),

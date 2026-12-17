@@ -26,7 +26,7 @@ from .i18n import set_lang, tr  # noqa: E402
 from .languages import BY_CODE, lang_name  # noqa: E402
 from .paths import DATA_DIR, SYSTEM, is_installed_copy, own_exe, own_target  # noqa: E402
 from .sysplat import plat  # noqa: E402
-from .ui import SettingsDialog, TipWindow, app_icon, apply_dark, ask, hk_label, message  # noqa: E402
+from .ui import DoneMark, SettingsDialog, TipWindow, app_icon, apply_dark, ask, hk_label, message  # noqa: E402
 
 UPDATE_DELAY_MS = 20_000   # nach dem Start, damit das Netzwerk bereit ist
 
@@ -80,6 +80,7 @@ class App(QObject):
         self.busy = False
         self.job: dict = {}
         self.tip = TipWindow()
+        self.done_mark = DoneMark()
         self.hotkeys = plat.HotkeyWindow()
         # Queued: Korrektur erst nach dem Windows-Ereignis starten, nicht mitten darin
         self.hotkeys.triggered.connect(self.on_hotkey, Qt.QueuedConnection)
@@ -465,6 +466,8 @@ class App(QObject):
         saved = self._clip_backup()
         if self._set_clip(r["result"]):
             log(f"Aufgabe: Loesung in der Zwischenablage ({len(r['result'])} Zeichen)")
+            if self.settings.show_done:
+                self.done_mark.flash()
         else:
             self.qapp.clipboard().setMimeData(saved)
             self.warn(tr("clipFail"))

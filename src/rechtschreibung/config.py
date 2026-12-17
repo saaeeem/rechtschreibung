@@ -37,6 +37,7 @@ class Settings:
     start_menu: bool = True   # Startmenue-Eintrag (nur Windows, nur die installierte Anwendung)
     test_mode: bool = False   # keine Meldungen/Einblendungen, dafuer Taste «Aufgabe an Claude»
     hk_task: str = DEFAULT_HK_TASK
+    show_done: bool = True    # Testmodus: gruenes Kaestchen, wenn die Loesung in der Zwischenablage liegt
 
     def save(self) -> None:
         CONFIG_DIR.mkdir(parents=True, exist_ok=True)
